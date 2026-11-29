@@ -172,6 +172,9 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
   }
 
   Future<List<Map<String, dynamic>>> _getOptions(String key, {String? filterId, String? filterKey}) async {
+    // No province (or district) picked yet: asking without the filter would
+    // send every district (or subdistrict) in the country, about 2 MB.
+    if (filterKey != null && filterId == null) return const [];
     try {
       final dynamicBloc = context.read<DynamicBloc>();
       final Map<String, String> params = {};
