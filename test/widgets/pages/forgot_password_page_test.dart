@@ -68,6 +68,18 @@ void main() {
     expect(find.text('ขอรหัสใหม่'), findsOneWidget);
   });
 
+  testWidgets('no network shows a plain Thai message, not the exception', (tester) async {
+    final client = MockClient((request) async => throw http.ClientException('Failed host lookup'));
+    await _open(tester, client, login: '0812345678');
+
+    await tester.tap(find.text('ส่งรหัส'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'), findsOneWidget);
+    expect(find.textContaining('ClientException'), findsNothing);
+  });
+
   testWidgets('an empty login is refused without calling the backend', (tester) async {
     var called = false;
     final client = MockClient((request) async {

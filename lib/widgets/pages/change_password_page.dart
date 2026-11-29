@@ -69,11 +69,16 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       final hasRole = roles is List && roles.isNotEmpty;
       Navigator.of(context).pushReplacementNamed(hasRole ? AppRoute.home : AppRoute.roleRegister);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// The server's own reason (Thai) when it refused; a plain message when it
+  /// couldn't be reached (a timeout or no network), instead of the exception.
+  String _errorText(Object e) =>
+      e is ServerRejection ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่';
 
   @override
   Widget build(BuildContext context) {

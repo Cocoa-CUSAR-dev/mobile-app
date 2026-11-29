@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cocoa_supply/services/password_reset_service.dart';
+import 'package:cocoa_supply/services/service_provider.dart';
 import 'package:cocoa_supply/theme/app_colors.dart';
 import 'package:cocoa_supply/widgets/components/app_snackbar.dart';
 import 'package:cocoa_supply/widgets/components/form_input.dart';
@@ -77,7 +78,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       setState(() => _codeStep = true);
       _startCooldown();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -99,7 +100,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       AppSnackBar.show(context, 'เปลี่ยนรหัสผ่านแล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่', type: AppSnackBarType.success);
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = _errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -111,6 +112,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     if (_password.text != _confirm.text) return 'รหัสผ่านทั้งสองช่องไม่ตรงกัน';
     return null;
   }
+
+  /// The server's own reason (Thai) when it refused; a plain message when it
+  /// couldn't be reached (a timeout or no network), instead of the exception.
+  String _errorText(Object e) =>
+      e is ServerRejection ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่';
 
   @override
   Widget build(BuildContext context) {
