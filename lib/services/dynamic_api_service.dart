@@ -109,7 +109,21 @@ class DynamicApiService {
   /// someone points it at something user-scoped, that data would follow the
   /// previous account into the next session. Called from AuthService.logout()
   /// so that cannot happen quietly.
-  static void clearConstantsCache() => _constantsCache.clear();
+  static void clearConstantsCache() {
+    _constantsCache.clear();
+    _constantsInFlight.clear();
+  }
+
+  // A list being fetched right now, so two widgets asking for the same one at
+  // the same moment (a rebuild while the first request is still out) share
+  // one request instead of sending two.
+  static final Map<String, Future<List<Map<String, dynamic>>>> _constantsInFlight = {};
+
+  // Public address lists: not written to secure storage. Each answer would be
+  // encrypted and written before the dropdown could show it -- slow on a weak
+  // phone, and one more stored copy per province and district picked. They
+  // are only used to register something, which needs the network anyway.
+  static const Set<String> _notPersisted = {'province', 'district', 'subdistrict', 'location'};
 
   String _constantsCacheKey(String key, Map<String, dynamic>? queryParams) {
     if (queryParams == null || queryParams.isEmpty) return key;
@@ -124,7 +138,20 @@ class DynamicApiService {
     final cacheKey = _constantsCacheKey(key, queryParams);
     final cached = _constantsCache[cacheKey];
     if (cached != null) return cached;
+    final inFlight = _constantsInFlight[cacheKey];
+    if (inFlight != null) return inFlight;
 
+    final request = _fetchConstants(key, cacheKey, queryParams);
+    _constantsInFlight[cacheKey] = request;
+    try {
+      return await request;
+    } finally {
+      _constantsInFlight.remove(cacheKey);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchConstants(
+      String key, String cacheKey, Map<String, dynamic>? queryParams) async {
     // 1. สร้าง Instance ของ ServiceProvider สำหรับ Constants
     // ปรับ endpoint ให้เป็นแบบ dynamic ตาม key ที่ส่งมา
     final service = ServiceProvider<Map<String, dynamic>>(
@@ -140,6 +167,7 @@ class DynamicApiService {
       final List<Map<String, dynamic>> results = await service.fetchData(
         (json) => json, // creator: รับ json map มาแล้วคืนค่าออกไปเลย
         queryParams: queryParams,
+        persist: !_notPersisted.contains(key),
       );
       // Deliberately not caching an empty list: a backend that answers 200
       // with [] during a deploy would otherwise leave that dropdown empty
