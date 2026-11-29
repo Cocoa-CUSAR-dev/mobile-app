@@ -75,7 +75,12 @@ class ServiceProvider<T> {
     await Future.delayed(const Duration(milliseconds: 500));
   }
 
+  /// From the last isLoggedIn(): an admin handed this account a temporary
+  /// password, which it must replace before going on.
+  bool mustResetPassword = false;
+
   Future<bool> isLoggedIn() async {
+    mustResetPassword = false;
     final uri = Uri.parse('${apiBaseUrlFor(ApiGroup.me)}${ApiEndpoints.me}');
     try {
       // เพิ่ม timeout เพื่อป้องกันกรณีเชื่อมต่อนานเกินไป
@@ -94,6 +99,7 @@ class ServiceProvider<T> {
           logout();
           return false;
         }
+        mustResetPassword = data['must_reset_password'] == true;
       }
       // อ่านใหม่: ถ้า token เพิ่งถูกต่ออายุตอนเช็ค ค่าที่อ่านไว้ก่อนหน้าเป็นของเก่า
       final String? current = await _storage.read(key: _tokenKey);

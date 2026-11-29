@@ -109,6 +109,22 @@ void main() {
     );
 
     blocTest<LoginBloc, LoginState>(
+      'reopening the app after an admin reset goes back to changing the password, not home',
+      build: () {
+        SharedPreferences.setMockInitialValues({'auth_token': 'a-valid-jwt'});
+        FlutterSecureStorage.setMockInitialValues({'auth_token': 'a-valid-jwt'});
+        final client = MockClient(
+          (request) async => jsonResponse({'roles': ['farmer'], 'must_reset_password': true}, 200),
+        );
+        return LoginBloc(client: client);
+      },
+      act: (bloc) => bloc.add(LoadLogin()),
+      expect: () => [
+        isA<LoginSuccess>().having((s) => s.next_page, 'next_page', 'RESET_PASSWORD'),
+      ],
+    );
+
+    blocTest<LoginBloc, LoginState>(
       'emits nothing when there is no valid session',
       build: () {
         final client = MockClient((request) async => http.Response('unauthorized', 401));

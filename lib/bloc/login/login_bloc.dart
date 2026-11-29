@@ -70,7 +70,9 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
     Emitter<LoginState> emit,
   ) async {
     if (await loginService.isLoggedIn()){
-      emit(LoginSuccess(next_page: 'HOME'));
+      // Reopening the app must not skip the forced change after an admin
+      // reset: the temporary password is known to someone else.
+      emit(LoginSuccess(next_page: loginService.mustResetPassword ? 'RESET_PASSWORD' : 'HOME'));
     }
   }
 }
