@@ -199,7 +199,7 @@ class _DateInputState extends State<DateInput> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border.all(color: Colors.grey.shade300),
+          border: Border.all(color: AppColors.inputBorder),
           borderRadius: radius,
         ),
         child: Icon(icon, size: 20, color: AppColors.primary),

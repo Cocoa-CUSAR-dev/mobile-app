@@ -75,15 +75,17 @@ class _NumberInputState extends State<NumberInput> {
             keyboardType: TextInputType.numberWithOptions(decimal: !widget.isInt),
             decoration: InputDecoration(
               contentPadding: const EdgeInsets.symmetric(vertical: 16),
-              filled: true,
-              fillColor: Colors.grey.shade50,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
+                borderSide: const BorderSide(color: AppColors.inputBorder, width: 1.5),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
+                borderSide: const BorderSide(color: AppColors.inputBorder, width: 1.5),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.primary, width: 2),
               ),
             ),
           ),
@@ -114,7 +116,7 @@ class _NumberInputState extends State<NumberInput> {
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          side: BorderSide(color: Colors.grey.shade300),
+          side: const BorderSide(color: AppColors.inputBorder),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           backgroundColor: Colors.white,
         ),

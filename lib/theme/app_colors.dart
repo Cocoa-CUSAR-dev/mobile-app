@@ -45,4 +45,17 @@ class AppColors {
 
   static const Color statusTodo = Color(0xFF8A4500);
   static const Color statusTodoTint = Color(0xFFFFF3E0);
+
+  // --- Inputs ---
+
+  /// Input border at rest: 3.25:1 on [surface], the 3:1 WCAG 1.4.11 asks
+  /// of a control's boundary. grey.shade300 was 1.24:1, so fields blended
+  /// into the page.
+  static const Color inputBorder = Color(0xFF8A8A8A);
+
+  /// Placeholder and secondary text: 5.7:1 on white.
+  static const Color textSecondary = Color(0xFF616161);
+
+  /// Error text and error borders: 6.5:1 on white.
+  static const Color error = Color(0xFFB3261E);
 }

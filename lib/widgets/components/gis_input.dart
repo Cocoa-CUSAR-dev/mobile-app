@@ -79,7 +79,7 @@ class GISInput extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              border: Border.all(color: hasData ? AppColors.primary : Colors.grey.shade300),
+              border: Border.all(color: hasData ? AppColors.primary : AppColors.inputBorder, width: 1.5),
               borderRadius: BorderRadius.circular(12),
               color: hasData ? AppColors.primaryFaint : Colors.grey.shade50,
             ),
