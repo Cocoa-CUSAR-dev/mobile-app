@@ -144,10 +144,11 @@ class _HomeTabContentState extends State<HomeTabContent> {
         'status': task.status,
       },
     );
-    if(mounted && result == true){
-      context.read<HomeBloc>().add(
-        HomeDataRequested(selectedDate: DateTime.now()),
-      );
+    if (mounted && result == true) {
+      // Reload the day the farmer was on, not today: they opened the task
+      // from that day's list and expect to come back to it (docs-and-plan#351).
+      final bloc = context.read<HomeBloc>();
+      bloc.add(HomeDataRequested(selectedDate: selectedDayOf(bloc.state)));
     }
   }
 
