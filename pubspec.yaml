@@ -105,10 +105,19 @@ flutter:
   fonts:
     - family: NotoSansThaiLooped
       fonts:
+        # Each file needs its own weight: without it Flutter treats the face
+        # as 400, so Light, Regular and Bold all competed for 400 and
+        # FontWeight.bold / w600 / w500 had no real face to resolve to.
         - asset: assets/fonts/NotoSansThaiLooped-Light.ttf
+          weight: 300
         - asset: assets/fonts/NotoSansThaiLooped-Regular.ttf
-        - asset: assets/fonts/NotoSansThaiLooped-Bold.ttf
           weight: 400
+        - asset: assets/fonts/NotoSansThaiLooped-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSansThaiLooped-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSansThaiLooped-Bold.ttf
+          weight: 700
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package

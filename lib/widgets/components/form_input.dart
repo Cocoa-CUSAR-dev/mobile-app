@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:cocoa_supply/theme/app_colors.dart';
 
 /// Component สำหรับ Form Input ที่นำมาใช้ซ้ำได้
 class FormInput extends StatelessWidget {
@@ -81,29 +80,11 @@ class FormInput extends StatelessWidget {
             maxLines: isTextArea ? textAreaLines : 1,
 
             style: Theme.of(context).textTheme.bodyLarge,
+            // Borders, hint, error style and the white fill come from
+            // AppTheme.inputDecorationTheme; only a read-only field differs.
             decoration: InputDecoration(
               hintText: hintText,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              filled: true,
-              hintStyle: TextStyle(color: Colors.grey.shade500),
-              fillColor:
-                  readOnly ? Colors.grey.shade50 : AppColors.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8.0),
-                borderSide:
-                    const BorderSide(color: Colors.grey),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8.0),
-                borderSide:
-                    BorderSide(color: Colors.grey.shade300),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8.0),
-                borderSide: const BorderSide(
-                    color: AppColors.primary, width: 2),
-              ),
+              fillColor: readOnly ? Colors.grey.shade100 : null,
               suffixIcon: suffixIcon,
               prefixIcon: prefixIcon,
             ),

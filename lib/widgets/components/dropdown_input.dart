@@ -57,7 +57,10 @@ class DropdownInput<T, V> extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8, left: 4),
                 child: Text(
                   state.errorText ?? '',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.red),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             const SizedBox(height: 16),
@@ -85,11 +88,11 @@ class DropdownInput<T, V> extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14), // ปรับ padding ให้ใกล้เคียงเดิม
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: Colors.white,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
-            color: hasError ? Colors.red : Colors.grey.shade300, 
-            width: hasError ? 1.5 : 1
+            color: hasError ? AppColors.error : AppColors.inputBorder,
+            width: 1.5,
           ),
         ),
         child: Row(
@@ -104,7 +107,7 @@ class DropdownInput<T, V> extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Icon(Icons.search, color: hasError ? Colors.red : AppColors.primary),
+            Icon(Icons.search, color: hasError ? AppColors.error : AppColors.primary),
           ],
         ),
       ),
@@ -244,7 +247,7 @@ class DropdownInput<T, V> extends StatelessWidget {
                 // ถ้า Error และยังไม่ได้เลือก ให้ขอบเป็นสีแดง
                 color: isSelected 
                     ? Colors.transparent 
-                    : (hasError ? Colors.red : Colors.grey.shade300),
+                    : (hasError ? AppColors.error : AppColors.inputBorder),
                 width: hasError ? 1.5 : 1,
               ),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
