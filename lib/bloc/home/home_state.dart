@@ -48,3 +48,10 @@ class HomeLoadFailure extends HomeState {
   @override
   List<Object> get props => [error];
 }
+/// The day the home list is showing, to reload after coming back from a
+/// task (docs-and-plan#351); today when no day has been picked yet.
+DateTime selectedDayOf(HomeState state, {DateTime? today}) => switch (state) {
+      HomeLoaded(:final selectedDate) => selectedDate,
+      HomeLoading(:final selectedDate) => selectedDate,
+      _ => today ?? DateTime.now(),
+    };
