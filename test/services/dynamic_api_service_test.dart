@@ -157,6 +157,40 @@ void main() {
       expect(calls, 2);
     });
 
+    test('two calls at the same moment share one request', () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return jsonResponse([
+          {'district_id': 'd1', 'district_name_th': 'เมือง'},
+        ], 200);
+      });
+
+      final api = DynamicApiService(client: client);
+      final both = await Future.wait([
+        api.fetchConstants('district', queryParams: {'province_id': 'p1'}),
+        api.fetchConstants('district', queryParams: {'province_id': 'p1'}),
+      ]);
+
+      expect(calls, 1);
+      expect(both[0], hasLength(1));
+      expect(both[1], hasLength(1));
+    });
+
+    test('address lists are not written to secure storage; other lists are', () async {
+      final client = MockClient((request) async => jsonResponse([
+        {'id': '1', 'name': 'x'},
+      ], 200));
+      final api = DynamicApiService(client: client);
+
+      await api.fetchConstants('subdistrict', queryParams: {'district_id': 'd1'});
+      await api.fetchConstants('soil_type');
+
+      final stored = await const FlutterSecureStorage().readAll();
+      expect(stored.keys.where((k) => k.startsWith('constants_subdistrict')), isEmpty);
+      expect(stored.keys, contains('constants_soil_type'));
+    });
+
     test('isBangkokProvinceId reads the cached province list', () async {
       final client = MockClient((request) async => jsonResponse([
         {'province_id': 1, 'province_name_th': 'กรุงเทพมหานคร'},

@@ -253,9 +253,13 @@ class ServiceProvider<T> {
 
   // --- PUBLIC METHODS ---
 
+  /// [persist] false skips keeping the answer in secure storage for offline
+  /// use: for public lists that are cheap to ask again but slow to encrypt
+  /// and write on a weak phone (the address lists, see fetchConstants).
   Future<List<T>> fetchData(
     T Function(Map<String, dynamic>) creator, {
     Map<String, dynamic>? queryParams,
+    bool persist = true,
   }) async {
     // สร้าง Key สำหรับ Cache โดยอิงตาม Query Params
     final effectiveKey = _generateCacheKey(queryParams);
@@ -272,7 +276,7 @@ class ServiceProvider<T> {
         if (response.statusCode == 200) {
           final List<dynamic> jsonData = decoded as List<dynamic>;
           // บันทึกโดยใช้ effectiveKey
-          await _saveToLocal(jsonData, effectiveKey);
+          if (persist) await _saveToLocal(jsonData, effectiveKey);
           return jsonData
               .map((e) => creator(e as Map<String, dynamic>))
               .toList();
