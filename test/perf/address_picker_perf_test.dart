@@ -75,8 +75,15 @@ class _Backend {
   final List<String> requests = [];
   int bytes = 0;
 
+  /// The list whose next request answers 500.
+  String? failNext;
+
   late final http.Client client = MockClient((request) async {
     final key = request.url.pathSegments.last;
+    if (key == failNext) {
+      failNext = null;
+      return http.Response('{}', 500);
+    }
     final q = request.url.queryParameters;
     final List<Map<String, String>> rows = switch (key) {
       'province' => _allProvinces,
@@ -184,6 +191,27 @@ void main() {
     expect(backend.count('district'), 1);
     expect(backend.count('subdistrict'), 1);
     expect(backend.bytes, lessThan(40 * 1024));
+  });
+
+  testWidgets('station form: a district list that failed to load is asked for again',
+      (tester) async {
+    final backend = _Backend()..failNext = 'district';
+    await tester.pumpWidget(wrapPage(const ProcessingStationRegisterPage(), client: backend.client));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'ศูนย์แปรรูปทดสอบ');
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.text('ต่อไป'));
+      await tester.pumpAndSettle();
+    }
+    await pick(tester, 'จังหวัด *', 'จังหวัดทดสอบที่ 76');
+    await tester.tap(find.text('ต่อไป')); // district step: the request fails
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ย้อนกลับ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ต่อไป'));
+    await tester.pumpAndSettle();
+
+    await pick(tester, 'อำเภอ *', 'อำเภอทดสอบที่ 76-4');
   });
 
   testWidgets('station form: walking province -> district -> subdistrict', (tester) async {

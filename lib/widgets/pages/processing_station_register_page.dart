@@ -90,7 +90,9 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
         queryParams: parentKey == null ? null : {parentKey: parentId},
       );
       if (!mounted) return const [];
-      _dropdownOptions[cacheKey] = data;
+      // An empty list is what a failed request answers with: not kept, so
+      // coming back to this step asks again (as fetchConstants does).
+      if (data.isNotEmpty) _dropdownOptions[cacheKey] = data;
       return data;
     } catch (e) {
       debugPrint('Error loading options for $key: $e');
