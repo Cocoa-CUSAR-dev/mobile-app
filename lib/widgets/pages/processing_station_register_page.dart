@@ -61,19 +61,42 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
     super.dispose();
   }
 
+  /// The address field each address field is narrowed by: districts of the
+  /// picked province, subdistricts of the picked district.
+  static const Map<String, String> _parentOf = {
+    'district_id': 'province_id',
+    'subdistrict_id': 'district_id',
+  };
+
+  /// The fields that hang off [key], cleared when [key] changes.
+  static const Map<String, List<String>> _childrenOf = {
+    'province_id': ['district_id', 'subdistrict_id'],
+    'district_id': ['subdistrict_id'],
+  };
+
   Future<List<Map<String, dynamic>>> _getOptions(String key) async {
-    if (_dropdownOptions.containsKey(key)) return _dropdownOptions[key]!;
+    final parentKey = _parentOf[key];
+    final parentId = parentKey == null ? null : _currentFormData[parentKey]?.toString();
+    // Nothing to narrow by yet: asking without the filter would send every
+    // district (or subdistrict) in the country, about 2 MB.
+    if (parentKey != null && parentId == null) return const [];
+    final cacheKey = parentId == null ? key : '$key?$parentId';
+    final cached = _dropdownOptions[cacheKey];
+    if (cached != null) return cached;
     try {
       final dynamicBloc = context.read<DynamicBloc>();
-      // กรณีพิเศษสำหรับการโหลดที่อยู่แบบสัมพันธ์กัน (Cascading)
-      // หากต้องการทำ Filter รายจังหวัด/อำเภอ สามารถเพิ่ม Logic ตรงนี้ได้
-      var data = await dynamicBloc.api.fetchConstants(key.replaceAll("_id", ""));
-      if (!mounted) return [];
-      setState(() => _dropdownOptions[key] = data);
+      final data = await dynamicBloc.api.fetchConstants(
+        key.replaceAll("_id", ""),
+        queryParams: parentKey == null ? null : {parentKey: parentId},
+      );
+      if (!mounted) return const [];
+      // An empty list is what a failed request answers with: not kept, so
+      // coming back to this step asks again (as fetchConstants does).
+      if (data.isNotEmpty) _dropdownOptions[cacheKey] = data;
       return data;
     } catch (e) {
       debugPrint('Error loading options for $key: $e');
-      return [];
+      return const [];
     }
   }
 
@@ -202,34 +225,43 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
   }
 
   Widget _dropdown(String key, String label, {bool isReq = false}) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _getOptions(key),
-      builder: (context, snapshot) {
-        final items = snapshot.data ?? [];
-        return DropdownInput<Map<String, dynamic>, dynamic>(
-          label: label,
-          isRequired: isReq,
-          items: items,
-          value: _currentFormData[key],
-          onChanged: (val) {
-            setState(() => _currentFormData[key] = val);
-            // ถ้ามีการเปลี่ยนจังหวัด ให้ล้างค่าอำเภอ/ตำบล (ถ้ามี Logic กรอง)
-            if (key == 'province_id') {
-              _dropdownOptions.remove('district_id');
-              _dropdownOptions.remove('subdistrict_id');
-            }
-          },
-          itemLabelBuilder: (opt) {
-            final vals = opt.values.toList();
-            return vals.length > 1 ? vals[1].toString() : '';
-          },
-
-          itemValueBuilder: (opt) {
-            final vals = opt.values.toList();
-            return vals.isNotEmpty ? vals.first : null;
-          },
-        );
-      },
+    final parentKey = _parentOf[key];
+    final parentId = parentKey == null ? null : _currentFormData[parentKey]?.toString();
+    // build() makes every step's widget, but only the current one is shown:
+    // the Builder defers the fetch until this step is actually on screen.
+    return Builder(
+      key: ValueKey('${key}_$parentId'),
+      builder: (context) => FutureBuilder<List<Map<String, dynamic>>>(
+        future: _getOptions(key),
+        builder: (context, snapshot) {
+          final items = snapshot.data ?? const <Map<String, dynamic>>[];
+          return DropdownInput<Map<String, dynamic>, dynamic>(
+            label: label,
+            isRequired: isReq,
+            isDropdown: _parentOf.containsKey(key) || _childrenOf.containsKey(key),
+            items: items,
+            value: _currentFormData[key],
+            onChanged: (val) {
+              setState(() {
+                if (_currentFormData[key] != val) {
+                  for (final child in _childrenOf[key] ?? const <String>[]) {
+                    _currentFormData[child] = null;
+                  }
+                }
+                _currentFormData[key] = val;
+              });
+            },
+            itemLabelBuilder: (opt) {
+              final vals = opt.values.toList();
+              return vals.length > 1 ? vals[1].toString() : '';
+            },
+            itemValueBuilder: (opt) {
+              final vals = opt.values.toList();
+              return vals.isNotEmpty ? vals.first : null;
+            },
+          );
+        },
+      ),
     );
   }
 

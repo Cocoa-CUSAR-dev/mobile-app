@@ -130,6 +130,7 @@ class _HomeTabContentState extends State<HomeTabContent> {
         status: task.status,
         statusText: task.statusText,
         statusColor: task.statusColor,
+        statusTint: task.statusTint,
         dueDate: task.closeAt,
         onTap: () => _navigateToDetail(context, task),
       );
@@ -144,10 +145,11 @@ class _HomeTabContentState extends State<HomeTabContent> {
         'status': task.status,
       },
     );
-    if(mounted && result == true){
-      context.read<HomeBloc>().add(
-        HomeDataRequested(selectedDate: DateTime.now()),
-      );
+    if (mounted && result == true) {
+      // Reload the day the farmer was on, not today: they opened the task
+      // from that day's list and expect to come back to it (docs-and-plan#351).
+      final bloc = context.read<HomeBloc>();
+      bloc.add(HomeDataRequested(selectedDate: selectedDayOf(bloc.state)));
     }
   }
 
@@ -286,6 +288,7 @@ class _TaskCard extends StatelessWidget {
   final String status;
   final String statusText;
   final Color statusColor;
+  final Color statusTint;
   final DateTime? dueDate;
   final VoidCallback onTap;
 
@@ -295,6 +298,7 @@ class _TaskCard extends StatelessWidget {
     required this.status,
     required this.statusText,
     required this.statusColor,
+    required this.statusTint,
     required this.dueDate,
     required this.onTap,
   });
@@ -402,19 +406,23 @@ class _TaskCard extends StatelessWidget {
                           horizontal: 12,
                           vertical: 6,
                         ),
+                        // Dark ink on a light tint (docs-and-plan#343): white on
+                        // the old solid colors was under WCAG AA. The thin
+                        // border keeps the pill's edge visible on the white card.
                         decoration: BoxDecoration(
-                          color: statusColor,
+                          color: statusTint,
                           borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(_statusIcon, color: Colors.white, size: 16),
+                            Icon(_statusIcon, color: statusColor, size: 18),
                             const SizedBox(width: 6),
                             Text(
                               statusText,
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                color: Colors.white,
+                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                color: statusColor,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),

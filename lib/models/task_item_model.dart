@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cocoa_supply/theme/app_colors.dart';
 
 class TaskItem {
   final String taskId;       
@@ -43,18 +44,35 @@ class TaskItem {
     }
   }
 
+  /// Status ink: the pill's text/icon and the card's status icon.
   Color get statusColor {
     switch (status) {
       case 'COMPLETED':
-        return const Color(0xFF4CAF50); // เขียว (Success)
+        return AppColors.statusDone;
       case 'PENDING':
       case 'IN_PROGRESS':
-        return const Color(0xFF2196F3); // น้ำเงิน (Info/Sync)
+        return AppColors.statusInProgress;
       case 'OVERDUE':
-        return const Color(0xFFF44336); // แดง (Error)
+        return AppColors.statusOverdue;
       case 'NOT_STARTED':
       default:
-        return const Color(0xFFFF9800); // ส้ม (Warning)
+        return AppColors.statusTodo;
+    }
+  }
+
+  /// Light tint behind the status pill, paired with [statusColor].
+  Color get statusTint {
+    switch (status) {
+      case 'COMPLETED':
+        return AppColors.statusDoneTint;
+      case 'PENDING':
+      case 'IN_PROGRESS':
+        return AppColors.statusInProgressTint;
+      case 'OVERDUE':
+        return AppColors.statusOverdueTint;
+      case 'NOT_STARTED':
+      default:
+        return AppColors.statusTodoTint;
     }
   }
 

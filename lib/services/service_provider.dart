@@ -75,7 +75,12 @@ class ServiceProvider<T> {
     await Future.delayed(const Duration(milliseconds: 500));
   }
 
+  /// From the last isLoggedIn(): an admin handed this account a temporary
+  /// password, which it must replace before going on.
+  bool mustResetPassword = false;
+
   Future<bool> isLoggedIn() async {
+    mustResetPassword = false;
     final uri = Uri.parse('${apiBaseUrlFor(ApiGroup.me)}${ApiEndpoints.me}');
     try {
       // เพิ่ม timeout เพื่อป้องกันกรณีเชื่อมต่อนานเกินไป
@@ -94,6 +99,7 @@ class ServiceProvider<T> {
           logout();
           return false;
         }
+        mustResetPassword = data['must_reset_password'] == true;
       }
       // อ่านใหม่: ถ้า token เพิ่งถูกต่ออายุตอนเช็ค ค่าที่อ่านไว้ก่อนหน้าเป็นของเก่า
       final String? current = await _storage.read(key: _tokenKey);
@@ -247,9 +253,13 @@ class ServiceProvider<T> {
 
   // --- PUBLIC METHODS ---
 
+  /// [persist] false skips keeping the answer in secure storage for offline
+  /// use: for public lists that are cheap to ask again but slow to encrypt
+  /// and write on a weak phone (the address lists, see fetchConstants).
   Future<List<T>> fetchData(
     T Function(Map<String, dynamic>) creator, {
     Map<String, dynamic>? queryParams,
+    bool persist = true,
   }) async {
     // สร้าง Key สำหรับ Cache โดยอิงตาม Query Params
     final effectiveKey = _generateCacheKey(queryParams);
@@ -266,7 +276,7 @@ class ServiceProvider<T> {
         if (response.statusCode == 200) {
           final List<dynamic> jsonData = decoded as List<dynamic>;
           // บันทึกโดยใช้ effectiveKey
-          await _saveToLocal(jsonData, effectiveKey);
+          if (persist) await _saveToLocal(jsonData, effectiveKey);
           return jsonData
               .map((e) => creator(e as Map<String, dynamic>))
               .toList();
