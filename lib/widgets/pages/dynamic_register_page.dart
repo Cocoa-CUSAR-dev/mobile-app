@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -17,6 +18,8 @@ import 'package:cocoa_supply/widgets/components/form_helper.dart';
 import 'package:cocoa_supply/widgets/components/autofill_offer_sheet.dart';
 import 'package:cocoa_supply/widgets/components/autofill_offer_banner.dart';
 import 'package:cocoa_supply/widgets/components/submit_result_view.dart';
+import 'package:cocoa_supply/widgets/components/upload_input.dart';
+import 'package:cocoa_supply/widgets/components/app_snackbar.dart';
 import 'package:cocoa_supply/theme/app_colors.dart';
 
 class DynamicRegisterPage extends StatefulWidget {
@@ -39,6 +42,14 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, dynamic> _currentFormData = {};
+  // คำถามแบบรูป (IMAGE): รูปที่เลือกไว้แต่ยังไม่ได้อัปโหลด อัปโหลดตอนกดบันทึก
+  // แล้วใส่ fileId ที่ได้ลงคำตอบ (docs-and-plan#391)
+  final Map<String, FileUploadController> _photos = {};
+  // ช่องที่ไม่ได้ใช้ TextEditingController
+  static const _noTextController = ['GEODATA', 'BOOLEAN', 'OPTION', 'IMAGE'];
+  // Same limit as the backend (src/photos.py), so a photo too big is refused
+  // when it is picked, not after the farmer presses save.
+  static const int _maxPhotoBytes = 5 * 1024 * 1024;
   // คำถามทั้งหมดของฟอร์ม (ทุกหน้า) -- ใช้หาคำตอบลูกที่ต้องล้างเมื่อคำตอบแม่เปลี่ยน
   List<Map<String, dynamic>> _questions = const [];
 
@@ -60,6 +71,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
   @override
   void dispose() {
     _controllers.forEach((_, c) => c.dispose());
+    _photos.forEach((_, c) => c.dispose());
     super.dispose();
   }
 
@@ -134,8 +146,13 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
 
       final String inputType = (question['inputType'] as String?) ?? 'VARCHAR';
 
+      // รูป: เลือกรูปไว้แล้ว หรือมีรูปที่ส่งไปแล้ว (แก้งานเดิม)
+      if (inputType == 'IMAGE') {
+        final saved = _currentFormData[key];
+        if (!(_photos[key]?.hasFile ?? false) && (saved == null || saved == '')) return false;
+      }
       // กลุ่มที่ใช้ Controller
-      if (!['GEODATA', 'BOOLEAN', 'OPTION'].contains(inputType)) {
+      else if (!_noTextController.contains(inputType)) {
         if (_controllers[key]?.text.trim().isEmpty ?? true) return false;
       }
       // กลุ่มที่เก็บใน FormData Direct
@@ -157,8 +174,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
     final bool isReq = question['isMandatory'] == true;
 
     // 1. Initialize Controllers for text-based inputs
-    if (!_controllers.containsKey(key) &&
-        !['GEODATA', 'BOOLEAN', 'OPTION'].contains(inputType)) {
+    if (!_controllers.containsKey(key) && !_noTextController.contains(inputType)) {
       _controllers[key] = TextEditingController(text: _currentFormData[key]?.toString() ?? '');
     }
 
@@ -228,6 +244,17 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           ),
         );
 
+      case 'IMAGE':
+        final photo = _photos.putIfAbsent(key, () => FileUploadController()..addListener(() => setState(() {})));
+        final hasSaved = _currentFormData[key] != null && _currentFormData[key] != '';
+        return FormHelper.buildUpload(
+          label: hasSaved && !photo.hasFile
+              ? '$label (ส่งรูปไว้แล้ว เลือกใหม่ถ้าต้องการเปลี่ยน)'
+              : '$label (JPG, PNG หรือ WEBP ไม่เกิน 5 MB)',
+          controller: photo,
+          pickFiles: _pickPhoto,
+        );
+
       default:
         // VARCHAR และอื่นๆ ที่ไม่รู้จัก
         return FormHelper.buildInput(
@@ -240,11 +267,58 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
     }
   }
 
+  Future<FilePickerResult?> _pickPhoto() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      // Native platforms only fill `bytes` when asked; web always does.
+      withData: true,
+    );
+    final file = result?.files.firstOrNull;
+    if (file == null) return null;
+    if (file.size > _maxPhotoBytes) {
+      if (mounted) AppSnackBar.show(context, 'รูปต้องมีขนาดไม่เกิน 5 MB', type: AppSnackBarType.error);
+      return null;
+    }
+    return result;
+  }
+
+  // อัปโหลดรูปที่เลือกไว้ทีละรูป ได้ fileId มาใส่ลงคำตอบ -- ส่งไม่ได้ (เช่นไม่มีเน็ต)
+  // ก็ไม่ส่งคำตอบ บอกเกษตรกรให้ลองใหม่ รูปที่เลือกไว้ยังอยู่ในฟอร์ม
+  Future<bool> _uploadPickedPhotos(Map<String, dynamic> data) async {
+    final picked = _photos.entries.where((e) => e.value.hasFile).toList();
+    if (picked.isEmpty) return true;
+    final taskService = context.read<TaskBloc>().taskService;
+    setState(() => _isLoading = true);
+    try {
+      for (final entry in picked) {
+        final file = entry.value.value!;
+        final bytes = file.bytes;
+        if (bytes == null) throw 'อ่านไฟล์รูปไม่ได้ กรุณาเลือกใหม่';
+        final fileId = await taskService.uploadPhoto(widget.taskId, bytes: bytes, filename: file.name);
+        data[entry.key] = fileId;
+        _currentFormData[entry.key] = fileId;
+        entry.value.clear();
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.show(context, 'อัปโหลดรูปไม่สำเร็จ: $e', type: AppSnackBarType.error);
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   // isDraft: เก็บไว้ในเครื่องอย่างเดียว ไม่ส่งขึ้น server (sync ข้ามร่างเสมอ)
   // บันทึกซ้ำจะแทนที่ร่างเดิมของงานนี้ เปิดฟอร์มครั้งหน้าจะได้ร่างนี้กลับมา
-  void _onSave({bool isDraft = false}) {
+  // รูปที่เลือกไว้ไม่ได้อยู่ในร่าง (ร่างเก็บแค่คำตอบ) ต้องเลือกใหม่ตอนส่งจริง
+  Future<void> _onSave({bool isDraft = false}) async {
     final data = Map<String, dynamic>.from(_currentFormData);
     _controllers.forEach((k, v) => data[k] = v.text.trim().isEmpty ? null : v.text.trim());
+    if (!isDraft && !await _uploadPickedPhotos(data)) return;
+    if (!mounted) return;
 
     context.read<DynamicBloc>().add(SubmitForm(
       handler: widget.handler,
