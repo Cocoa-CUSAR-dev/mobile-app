@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:cocoa_supply/config/api_endpoints.dart';
+import 'package:cocoa_supply/services/flow.dart';
+import 'package:cocoa_supply/services/replay.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -13,7 +15,9 @@ import 'package:http/http.dart' as http;
 class ServerRejection implements Exception {
   final int statusCode;
   final String message;
-  const ServerRejection(this.statusCode, this.message);
+  /// The whole JSON answer, for the few callers that need more than the text.
+  final Map<String, dynamic>? body;
+  const ServerRejection(this.statusCode, this.message, [this.body]);
 
   /// Sending the same answer again cannot help: the server judged the answer
   /// (or the farmer's right to send it) itself. 401 (session expired), 408
@@ -47,6 +51,9 @@ class ServiceProvider<T> {
   // ไม่ติดปัญหา SameSite/third-party-cookie ใด ๆ
   static const String _tokenKey = 'auth_token';
   static const String _refreshKey = 'auth_refresh_token';
+
+  /// The session token, for the system log's own sender.
+  static Future<String?> currentToken() => _storage.read(key: _tokenKey);
 
   // One refresh at a time, whoever asks: the backend uses a refresh token up
   // the first time it is presented, so two screens that both get a 401 at the
@@ -100,6 +107,8 @@ class ServiceProvider<T> {
           return false;
         }
         mustResetPassword = data['must_reset_password'] == true;
+        // Session replay, when on: by user id only.
+        identifyReplay(data['user_id']?.toString());
       }
       // อ่านใหม่: ถ้า token เพิ่งถูกต่ออายุตอนเช็ค ค่าที่อ่านไว้ก่อนหน้าเป็นของเก่า
       final String? current = await _storage.read(key: _tokenKey);
@@ -113,9 +122,14 @@ class ServiceProvider<T> {
 
   Future<Map<String, String>> _getHeaders({bool forceAuth = false}) async {
     final String? token = await _storage.read(key: _tokenKey);
+    // System log: the backend records the end of the attempt itself
+    // (flow_completed) when the save arrives with its id.
+    final flowId = UserFlow.requestFlowId;
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      'X-Client': 'mobile',
+      if (flowId != null) 'X-Flow-Id': flowId,
       if (token != null && (useCookie || forceAuth)) 'Authorization': 'Bearer $token',
     };
   }
@@ -124,6 +138,19 @@ class ServiceProvider<T> {
   // ก่อนเก็บ -- endpoint ทั่วไป (ไม่ใช่ auth) ที่บังเอิญมี field ชื่อ "token" อยู่
   // ด้วยเหตุผลอื่น (เช่น pagination cursor, upload token) จะไม่ผ่านเช็คนี้ จึงไม่
   // ไปทับ session token จริงที่ใช้งานได้อยู่แบบเงียบๆ
+  /// The user id inside a sign-in token, or null. Read only, not checked:
+  /// the server checks the token, this only labels a recording.
+  static String? _tokenSubject(String token) {
+    try {
+      final part = token.split('.')[1];
+      final json = utf8.decode(base64Url.decode(base64Url.normalize(part)));
+      final sub = (jsonDecode(json) as Map<String, dynamic>)['sub'];
+      return sub is String ? sub : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool _looksLikeJwt(String value) {
     final parts = value.split('.');
     return parts.length == 3 && parts.every((p) => p.isNotEmpty);
@@ -150,6 +177,9 @@ class ServiceProvider<T> {
       final String token = decoded['access_token'] as String;
       if (token.isNotEmpty && _looksLikeJwt(token)) {
         await _storage.write(key: _tokenKey, value: token);
+        // Session replay: a new sign-in (login, sign-up, refresh) names the
+        // recording by user id -- the token's subject -- straight away.
+        identifyReplay(_tokenSubject(token));
         // refresh token มาพร้อม access token เสมอ -- เก็บเฉพาะตอนที่ access token
         // ผ่านเช็ค เพื่อไม่ให้ field ชื่อเดียวกันจาก endpoint อื่นมาทับ
         final Object? refresh = decoded['refresh_token'];
@@ -327,7 +357,11 @@ class ServiceProvider<T> {
           // 3. ดึง Error Message อย่างปลอดภัย (ป้องกันกรณี responseData ไม่ใช่ Map หรือไม่มี key error)
           final String errorMessage = _errorOf(responseData) ?? 'Post Error';
 
-          throw ServerRejection(response.statusCode, errorMessage);
+          throw ServerRejection(
+            response.statusCode,
+            errorMessage,
+            responseData is Map<String, dynamic> ? responseData : null,
+          );
         }
       } catch (e) {
         // 4. จัดการ Error อื่นๆ เช่น No Internet หรือ Timeout

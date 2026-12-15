@@ -19,6 +19,7 @@
 //   * the phone number from sign-up is already filled in
 //   * the review page's "แก้ไข" goes back to that page
 
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/widgets/pages/register_role_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +65,37 @@ void main() {
     await tester.tap(find.text('ถัดไป'));
     await tester.pumpAndSettle();
   }
+
+  // System log: signing up used to end at "account made", so someone filling
+  // in their profile showed as idle.
+  testWidgets('the sign-up attempt goes on through the role and profile pages', (tester) async {
+    final signUp = UserFlow.start('register')..enter('account');
+    await tester.pumpWidget(wrapPage(const RegisterRolePage()));
+    await tester.pumpAndSettle();
+    expect(UserFlow.current, same(signUp));
+    expect(signUp.step, 'choose_role');
+
+    await pickAndContinue(tester, ['เกษตรกร']);
+    expect(signUp.step, 'personal_details');
+
+    await tester.pumpWidget(const SizedBox());
+    expect(signUp.isOpen, isFalse, reason: 'left without finishing');
+  });
+
+  testWidgets('an extra copy of the page closing is not giving up', (tester) async {
+    final signUp = UserFlow.start('register');
+    Widget copy(String key) => wrapPage(RegisterRolePage(key: ValueKey(key)));
+    await tester.pumpWidget(copy('first'));
+    await tester.pumpWidget(copy('second')); // the first is disposed after
+    await tester.pumpAndSettle();
+    expect(signUp.isOpen, isTrue);
+  });
+
+  testWidgets('adding a role later is not a sign-up', (tester) async {
+    await tester.pumpWidget(wrapPage(const RegisterRolePage(ownedRoles: {'farmer'})));
+    await tester.pumpAndSettle();
+    expect(UserFlow.current, isNull);
+  });
 
   testWidgets('M-ROLE-01 — shows three role cards', (tester) async {
     await tester.pumpWidget(wrapPage(const RegisterRolePage()));

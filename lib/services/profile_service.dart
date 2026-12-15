@@ -1,6 +1,8 @@
 import 'package:cocoa_supply/models/profile_model.dart';
 import 'package:cocoa_supply/services/dynamic_api_service.dart';
 import 'package:cocoa_supply/config/api_endpoints.dart';
+import 'package:cocoa_supply/services/event_log.dart';
+import 'package:cocoa_supply/services/replay.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
 import 'package:http/http.dart' as http;
 
@@ -73,5 +75,15 @@ class AuthService {
     // DynamicApiService caches province/district/subdistrict in a static
     // map that would otherwise survive into the next account's session.
     DynamicApiService.clearConstantsCache();
+    // Forget the sign-in on this phone and cancel it on the server. This was
+    // never called, so "logging out" kept the old token: the next person on
+    // a shared phone acted (and was logged) as the previous one.
+    // System log: send what this person did while still signed in as them
+    // (a few seconds at most; offline, it goes later without a name).
+    try {
+      await EventLog.instance.flushNow().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    await _provider.logout();
+    await resetReplay();
   }
 }

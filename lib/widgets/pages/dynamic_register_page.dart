@@ -18,6 +18,7 @@ import 'package:cocoa_supply/widgets/components/autofill_offer_sheet.dart';
 import 'package:cocoa_supply/widgets/components/autofill_offer_banner.dart';
 import 'package:cocoa_supply/widgets/components/submit_result_view.dart';
 import 'package:cocoa_supply/theme/app_colors.dart';
+import 'package:cocoa_supply/services/flow.dart';
 
 class DynamicRegisterPage extends StatefulWidget {
   final String handler;
@@ -51,16 +52,34 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
   bool _autofillOfferSeen = false;
   bool _autofillSheetOpen = false;
 
+  // System log: this opening of the form is one attempt (tracking-plan.md).
+  late final UserFlow _flow = UserFlow.start(
+    'fill_form',
+    props: {'mode': widget.status == 'COMPLETED' ? 'edit' : 'new', 'task_id': widget.taskId},
+  );
+  bool _saved = false;
+
   @override
   void initState() {
     super.initState();
+    _flow; // started now, so the time to load counts
     context.read<DynamicBloc>().add(LoadSchemaAndData(widget.handler, widget.taskId));
   }
 
   @override
   void dispose() {
+    // Closed without a save: abandoned. A saved draft is also an exit.
+    if (!_saved) _flow.abandon('closed');
     _controllers.forEach((_, c) => c.dispose());
     super.dispose();
+  }
+
+  void _enterStep(List<Map<String, dynamic>> questions) {
+    if (questions.isEmpty) return;
+    final step = 'question:${questions.first['fieldName']}';
+    if (_flow.step == step) return;
+    // After this frame: entering a step is not part of building it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _flow.enter(step));
   }
 
   // ใส่คำตอบที่มีอยู่แล้วลงฟอร์ม -- ทางเดียวที่ใช้ทั้งตอนเปิดแก้ไขงานเดิม/ร่าง
@@ -159,7 +178,19 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
     // 1. Initialize Controllers for text-based inputs
     if (!_controllers.containsKey(key) &&
         !['GEODATA', 'BOOLEAN', 'OPTION'].contains(inputType)) {
-      _controllers[key] = TextEditingController(text: _currentFormData[key]?.toString() ?? '');
+      final controller = TextEditingController(text: _currentFormData[key]?.toString() ?? '');
+      // Every text-based box (text, number stepper, date) reports a change
+      // here; the listener also fires on cursor moves, so only a new value
+      // counts. The rebuild re-checks the Next/Save button: the number
+      // stepper and date picker change the text without one.
+      var last = controller.text;
+      controller.addListener(() {
+        if (controller.text == last) return;
+        last = controller.text;
+        _flow.fieldChanged(key, length: controller.text.length);
+        if (mounted) setState(() {});
+      });
+      _controllers[key] = controller;
     }
 
     // 2. Dispatch to Helper
@@ -168,7 +199,10 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
         return FormHelper.buildCheckbox(
           label: label,
           value: _currentFormData[key] == true || _currentFormData[key] == 'true',
-          onChanged: (v) => setState(() => _currentFormData[key] = v),
+          onChanged: (v) => setState(() {
+            _currentFormData[key] = v;
+            _flow.fieldChanged(key);
+          }),
         );
 
       case 'INT':
@@ -203,6 +237,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
                 ? null
                 : newData.points.map((p) => {'lat': p.latitude, 'lng': p.longitude}).toList();
             _currentFormData['${key}_area_m2'] = newData.areaM2;
+            _flow.fieldChanged(key, length: newData.points.length);
           }),
         );
 
@@ -221,6 +256,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
             currentValue: _currentFormData[key],
             onChanged: (val) => setState(() {
               _currentFormData[key] = val;
+              _flow.fieldChanged(key);
               for (final stale in staleDependentAnswers(_questions, key, _currentFormData)) {
                 _currentFormData.remove(stale);
               }
@@ -263,6 +299,11 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
         listeners: [
           BlocListener<DynamicBloc, DynamicState>(
             listener: (context, state) {
+              if (state is DynamicSuccess || state is DynamicSubmitted) {
+                _saved = true;
+                _flow.finished();
+              }
+              if (state is DynamicError) _flow.error('form_error');
               if (state is DynamicSuccess) Navigator.pop(context, true);
               setState(() => _isLoading = state is DynamicLoading);
               if (state is DynamicReady) _maybeOfferAutofill(state);
@@ -292,6 +333,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
             if (state is DynamicReady) {
               final displayQuestions = flattenActiveQuestions(state.form);
               _questions = displayQuestions;
+              _flow.formId ??= state.form['formId']?.toString() ?? state.form['id']?.toString();
 
               int totalSteps = (displayQuestions.length / _fieldsPerPage).ceil();
               int startIndex = _currentStep * _fieldsPerPage;
@@ -299,6 +341,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
               final currentQuestions = displayQuestions.sublist(startIndex, endIndex);
 
               bool canProceed = _isCurrentStepValid(currentQuestions);
+              _enterStep(currentQuestions);
 
               return Column(
                 children: [
@@ -379,7 +422,9 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           ElevatedButton(
             onPressed: (canProceed && !_isLoading)
                 ? () {
-                    if (_formKey.currentState!.validate()) {
+                    if (!_formKey.currentState!.validate()) {
+                      _flow.invalid([for (final q in _questions.skip(_currentStep).take(_fieldsPerPage)) q['fieldName'] as String]);
+                    } else {
                       if (isLastStep) {
                         _onSave();
                       } else {
@@ -401,7 +446,14 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           const SizedBox(height: 12),
           // ร่างกรอกยังไม่ครบก็เก็บได้ จึงไม่ต้องผ่าน validate
           OutlinedButton(
-            onPressed: _isLoading ? null : () => _onSave(isDraft: true),
+            onPressed: _isLoading
+                ? null
+                : () {
+                    // A draft stays on the phone: the attempt ends here.
+                    _saved = true;
+                    _flow.abandon('draft');
+                    _onSave(isDraft: true);
+                  },
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -413,8 +465,12 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           OutlinedButton(
             onPressed: () {
               if (_currentStep > 0) {
+                _flow.back();
                 setState(() => _currentStep--);
               } else {
+                // Cancel on the first page: say so, rather than the
+                // "closed" that leaving the page would record.
+                _flow.abandon('cancel');
                 Navigator.pop(context);
               }
             },

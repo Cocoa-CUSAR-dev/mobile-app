@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/route.dart';
 import 'package:cocoa_supply/config/api_endpoints.dart';
 import 'package:cocoa_supply/services/email_validation.dart';
@@ -61,9 +62,13 @@ class _UserRegisterPageState extends State<UserRegisterPage> {
   /// The account was made; leaving the page now carries the tour on.
   bool _signedUp = false;
 
+  // System log: this visit to the sign-up page is one attempt.
+  final UserFlow _flow = UserFlow.start('register');
+
   @override
   void initState() {
     super.initState();
+    _flow.enter('account');
     // Guided tour (docs-and-plan#312): started by the login page's
     // "สมัครใช้งาน".
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -76,6 +81,7 @@ class _UserRegisterPageState extends State<UserRegisterPage> {
     // After this frame: the tree is locked while the page is torn down, and
     // stopping the tour rebuilds the widgets that show it.
     final signedUp = _signedUp;
+    if (!signedUp) _flow.abandon('closed');
     Future.microtask(() => TourController.instance.leftSignUp(signedUp: signedUp));
     _controllers.forEach((_, c) => c.dispose());
     _confirmController.dispose();
@@ -101,6 +107,11 @@ class _UserRegisterPageState extends State<UserRegisterPage> {
   Future<void> _handleRegister() async {
     if (!_triedSubmit) setState(() => _triedSubmit = true);
     if (!_formKey.currentState!.validate()) {
+      _flow.invalid([
+        if (_validatePhone(_controllers['username']!.text) != null) 'username',
+        if (_validatePassword(_password) != null) 'password',
+        if (_validateConfirm(_confirmController.text) != null) 'confirm',
+      ]);
       // The tour's last sign-up step pressed this button and has closed;
       // say what to do so a new farmer isn't left wondering.
       if (TourController.instance.isActive) {
@@ -119,6 +130,9 @@ class _UserRegisterPageState extends State<UserRegisterPage> {
       // postData keeps. So no second login -- straight on to picking a role.
       await _registerService.postData(payload);
       _signedUp = true;
+      // The attempt goes on: linking LINE, then the role and profile. It ends
+      // when the first role is saved (RegisterRolePage).
+      if (widget.fromLiff) _flow.enter('link_line');
 
       if (mounted) {
         AppSnackBar.show(context, 'สร้างบัญชีเรียบร้อย', type: AppSnackBarType.success);
@@ -138,6 +152,7 @@ class _UserRegisterPageState extends State<UserRegisterPage> {
         }
       }
     } catch (e) {
+      _flow.error(e is ServerRejection ? 'rejected' : 'network', status: e is ServerRejection ? e.statusCode : null);
       if (mounted) {
         // The hub's own Thai message (e.g. the username is taken) when it
         // refused; a generic one for no connection.

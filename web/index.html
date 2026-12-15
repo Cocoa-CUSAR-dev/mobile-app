@@ -103,6 +103,59 @@
         rel="stylesheet"
         integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V"
         crossorigin="anonymous" />
+  <!--
+    System log: PostHog session replay (lib/services/replay_web.dart).
+    Nothing loads until the app calls cocoaReplay.start(), which it does only
+    when the admin setting posthog.replay_enabled is on (test days). Flutter
+    draws the page on one canvas, so the recording is a low frame-rate video
+    of that canvas: what is on screen IS visible, nothing can be masked.
+    Testers must agree to being recorded before it is turned on.
+  -->
+  <script>
+    window.cocoaReplay = {
+      start: function (key, host) {
+        if (window.posthog || !key) return;
+        var assets = host.replace(".i.posthog.com", "-assets.i.posthog.com");
+        var s = document.createElement("script");
+        s.async = true;
+        s.crossOrigin = "anonymous";
+        s.src = assets + "/static/array.js";
+        s.onload = function () {
+          window.posthog.init(key, {
+            api_host: host,
+            autocapture: false,
+            capture_pageview: false,
+            capture_pageleave: false,
+            disable_surveys: true,
+            persistence: "memory",
+            session_recording: {
+              maskAllInputs: true,
+              captureCanvas: {
+                recordCanvas: true,
+                canvasFps: 2,
+                canvasQuality: "0.4"
+              }
+            }
+          });
+          if (window.cocoaReplay.pendingId) {
+            window.posthog.identify(window.cocoaReplay.pendingId);
+          }
+        };
+        document.head.appendChild(s);
+      },
+      identify: function (userId) {
+        if (window.posthog && window.posthog.identify) {
+          window.posthog.identify(userId);
+        } else {
+          window.cocoaReplay.pendingId = userId;
+        }
+      },
+      reset: function () {
+        window.cocoaReplay.pendingId = null;
+        if (window.posthog && window.posthog.reset) window.posthog.reset();
+      }
+    };
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

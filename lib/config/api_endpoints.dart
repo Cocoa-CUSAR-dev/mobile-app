@@ -34,6 +34,7 @@ enum ApiGroup {
   collection,
   processing,
   ref,
+  systemLog,
   other,
 }
 
@@ -79,6 +80,10 @@ abstract final class ApiEndpoints {
   static const String processingStations = '/api/v1/processing/stations';
   static const String batches = '/api/v1/processing/batches';
 
+  /// System log: a batch of events, and the settings the app reads.
+  static const String systemLogEvents = '/api/v1/system-log/events';
+  static const String systemLogConfig = '/api/v1/system-log/config';
+
   /// A reference list, e.g. province or district.
   static String constants(String key) => '/api/v1/ref/constants/$key';
 
@@ -100,6 +105,7 @@ const Map<String, ApiGroup> _groupBySegment = {
   'collection': ApiGroup.collection,
   'processing': ApiGroup.processing,
   'ref': ApiGroup.ref,
+  'system-log': ApiGroup.systemLog,
 };
 
 /// The group a path belongs to; [ApiGroup.other] for one outside /api/v1/.
@@ -128,6 +134,7 @@ const Map<ApiGroup, String> _baseUrlOverrides = {
   ApiGroup.collection: String.fromEnvironment('API_BASE_URL_COLLECTION'),
   ApiGroup.processing: String.fromEnvironment('API_BASE_URL_PROCESSING'),
   ApiGroup.ref: String.fromEnvironment('API_BASE_URL_REF'),
+  ApiGroup.systemLog: String.fromEnvironment('API_BASE_URL_SYSTEM_LOG'),
   ApiGroup.other: String.fromEnvironment('API_BASE_URL_OTHER'),
 };
 

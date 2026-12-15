@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cocoa_supply/services/liff_api.dart';
 import 'package:cocoa_supply/services/liff_service.dart';
 import 'package:cocoa_supply/widgets/components/simple_scaffold.dart';
 
@@ -18,6 +19,8 @@ class _LiffLoginSuccessPageState extends State<LiffLoginSuccessPage> {
   @override
   void initState() {
     super.initState();
+    // Opened from a chat link: not a LIFF window, so it can't close itself.
+    if (chatLinkToken != null) return;
     Future.delayed(const Duration(seconds: 3), () {
       liffCloseWindow();
     });
@@ -43,7 +46,9 @@ class _LiffLoginSuccessPageState extends State<LiffLoginSuccessPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                'พร้อมใช้งานแล้ว กำลังปิดหน้าต่างนี้...',
+                chatLinkToken != null
+                    ? 'พร้อมใช้งานแล้ว ปิดหน้านี้ กลับไปที่แชท LINE แล้วพิมพ์ "เริ่ม" ได้เลย'
+                    : 'พร้อมใช้งานแล้ว กำลังปิดหน้าต่างนี้...',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.black54),
               ),

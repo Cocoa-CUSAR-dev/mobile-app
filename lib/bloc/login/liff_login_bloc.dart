@@ -3,6 +3,7 @@ import 'package:cocoa_supply/bloc/login/liff_login_event.dart';
 import 'package:cocoa_supply/config/api_endpoints.dart';
 import 'package:cocoa_supply/bloc/login/liff_login_state.dart';
 import 'package:cocoa_supply/config/liff_config.dart';
+import 'package:cocoa_supply/services/event_log.dart';
 import 'package:cocoa_supply/services/liff_api.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
 import 'package:http/http.dart' as http;
@@ -89,6 +90,10 @@ class LiffLoginBloc extends Bloc<LiffLoginEvent, LiffLoginState> {
     try {
       final response = await _lineLoginService.postData({'id_token': idToken});
       return _successOf(response, 'บัญชีนี้เชื่อมกับ LINE อยู่แล้ว');
+    } on ServerRejection catch (e) {
+      final visitor = e.body?['visitor_id'];
+      if (visitor is String) await EventLog.instance.becomeVisitor(visitor);
+      return null;
     } catch (_) {
       return null;
     }
