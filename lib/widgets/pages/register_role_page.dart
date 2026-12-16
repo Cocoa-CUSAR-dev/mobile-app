@@ -7,6 +7,7 @@ import 'package:cocoa_supply/config/api_endpoints.dart';
 import 'package:cocoa_supply/config/roles.dart';
 import 'package:cocoa_supply/services/role_profile_payload.dart';
 import 'package:cocoa_supply/services/role_registration.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
 import 'package:cocoa_supply/services/tour_controller.dart';
 import 'package:cocoa_supply/widgets/components/tour_step.dart';
@@ -94,6 +95,25 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
 
   bool get _editing => widget.editRole != null;
 
+  // System log: choosing a role and filling the profile is the rest of signing
+  // up, so it carries on the sign-up page's attempt. Someone who made an
+  // account earlier and stopped here starts a new one. Null when adding or
+  // editing a role later on.
+  UserFlow? _flow;
+  bool _done = false;
+
+  /// The page reporting to the attempt. A page that closes after another took
+  /// over must not say the person gave up.
+  static _RegisterRolePageState? _reporting;
+  final Map<String, String> _lastText = {};
+
+  /// Report the page on screen (enter() ignores the one already reported).
+  void _logStep() => _flow?.enter(_choosingRoles
+      ? 'choose_role'
+      : _reviewing
+          ? 'review'
+          : const ['personal_details', 'address', 'role_details'][_currentStep]);
+
   bool get _addingRole => widget.ownedRoles.isNotEmpty && !_editing;
 
   /// Editing: also write the shared fields (name, phone, address) into the
@@ -131,6 +151,14 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
     for (final controller in _controllers.values) {
       controller.addListener(_onAnswerChanged);
     }
+    if (!_addingRole && !_editing) {
+      _reporting = this;
+      final open = UserFlow.current;
+      _flow = open != null && open.isOpen && open.name == 'register'
+          ? open
+          : UserFlow.start('register', props: {'from': 'role'});
+      _controllers.forEach((key, c) => _lastText[key] = c.text);
+    }
     // Guided tour (docs-and-plan#313): right after sign-up only, not when
     // adding or editing a role from the profile sheet.
     if (!_addingRole && !_editing) {
@@ -141,11 +169,22 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
   }
 
   void _onAnswerChanged() {
+    if (_flow != null) {
+      _controllers.forEach((key, c) {
+        if (_lastText[key] == c.text) return;
+        _lastText[key] = c.text;
+        _flow?.fieldChanged(key, length: c.text.length);
+      });
+    }
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    if (identical(_reporting, this)) {
+      _reporting = null;
+      if (!_done) _flow?.abandon('closed');
+    }
     _controllers.forEach((_, c) {
       c.removeListener(_onAnswerChanged);
       c.dispose();
@@ -270,9 +309,12 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
     setState(() => _isLoading = false);
 
     if (_failedRoles.isNotEmpty) {
+      _flow?.error('rejected');
       AppSnackBar.show(context, 'บันทึกไม่สำเร็จบางบทบาท กรุณาลองอีกครั้ง', type: AppSnackBarType.error);
       return;
     }
+    _done = true;
+    _flow?.finished();
     final names = _rolesInOrder.map(roleLabel).join(', ');
     AppSnackBar.show(
       context,
@@ -335,6 +377,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
 
   @override
   Widget build(BuildContext context) {
+    _logStep();
     return SimpleScaffold(
       title: _editing ? 'แก้ไขข้อมูล${roleLabel(widget.editRole!)}' : '',
       showBackButton: _addingRole || _editing,
@@ -738,6 +781,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
           options: snapshot.data ?? [],
           currentValue: _currentFormData[key],
           onChanged: (val) {
+            _flow?.fieldChanged(key);
             onChanged(val);
             setState(() {});
           },

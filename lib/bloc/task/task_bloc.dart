@@ -5,6 +5,7 @@ import 'package:cocoa_supply/bloc/task/task_event.dart';
 import 'package:cocoa_supply/bloc/task/task_state.dart';
 import 'package:cocoa_supply/services/task_service.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:uuid/uuid.dart';
 
 class TaskBloc extends Bloc<TaskEvent, TaskState> {
@@ -139,6 +140,9 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
             ? 'DRAFT'
             : 'PENDING', // เก็บสถานะไว้เช็คตอน Trigger
         'timestamp': DateTime.now().toIso8601String(),
+        // System log: the attempt this answer belongs to. Sent again with the
+        // answer when it is resent, so the backend closes that attempt.
+        if (UserFlow.current?.isOpen == true) 'flow_id': UserFlow.current!.id,
       };
 
       // A task has at most one draft -- the row being worked on right now.
@@ -238,6 +242,8 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
           ...await queueWithoutDraft(),
           queueItem,
         ]);
+        // Finished, but waiting for signal: not "lost" on the live page.
+        UserFlow.current?.error('saved_offline');
         report(SubmitResult(SubmitOutcome.savedOffline, serverError: serverError));
       } catch (_) {
         report(SubmitResult(SubmitOutcome.failed, serverError: serverError));
@@ -270,9 +276,10 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
             continue; //เป็นดราฟ ข้ามไปก่อน
           }
 
+          final String? flowId = item['flow_id'] as String?;
           if (isEdit) {
             // ถ้าเป็น Draft ให้ใช้ Update API
-            await _taskService.updateTask(taskId, payload);
+            await UserFlow.sendingFor(flowId, () => _taskService.updateTask(taskId, payload));
           } else {
             // APP-5: this device queued a fresh submission (not an edit)
             // while offline. If the server now already has an answer for
@@ -293,7 +300,7 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
                 continue;
               }
             }
-            await _taskService.submitTask(taskId, payload);
+            await UserFlow.sendingFor(flowId, () => _taskService.submitTask(taskId, payload));
           }
         } catch (e) {
           print("Failed to sync task ${item['task_id']}: $e");

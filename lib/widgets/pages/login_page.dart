@@ -1,4 +1,5 @@
 import 'package:cocoa_supply/route.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/services/role_registration.dart';
 import 'package:cocoa_supply/services/tour_controller.dart';
 import 'package:flutter/material.dart';
@@ -45,8 +46,17 @@ class _LoginPageState extends State<LoginPage> {
 
   void _clearError() => setState(() => _errorMessage = null);
 
+  // System log: one attempt from the first tap until signed in.
+  UserFlow? _flow;
+
   void _onLogin() {
+    final flow = (_flow?.isOpen ?? false) ? _flow! : (_flow = UserFlow.start('login'));
+    flow.enter('credentials');
     if (_usernameController.text.isEmpty || _passwordController.text.isEmpty) {
+      flow.invalid([
+        if (_usernameController.text.isEmpty) 'username',
+        if (_passwordController.text.isEmpty) 'password',
+      ], rule: 'required');
       setState(() => _errorMessage = 'กรุณากรอกข้อมูลให้ครบถ้วน');
     } else {
       context.read<LoginBloc>().add(
@@ -85,6 +95,7 @@ class _LoginPageState extends State<LoginPage> {
           BlocListener<LoginBloc, LoginState>(
             listener: (context, state) {
               if (state is LoginSuccess) {
+                _flow?.finished();
                 if (state.next_page == "RESET_PASSWORD") {
                   Navigator.of(context).pushReplacementNamed(AppRoute.changePassword);
                 } else if (state.next_page == "HOME") {
@@ -98,6 +109,7 @@ class _LoginPageState extends State<LoginPage> {
                   );
                 }
               } else if (state is LoginFailure) {
+                _flow?.error('login_failed');
                 AppSnackBar.show(context, state.error, type: AppSnackBarType.error);
               }
             },

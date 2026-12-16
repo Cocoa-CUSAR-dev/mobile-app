@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:cocoa_supply/services/event_log.dart';
 import 'package:cocoa_supply/bloc/login/liff_login_bloc.dart';
 import 'package:cocoa_supply/bloc/login/liff_login_event.dart';
 import 'package:cocoa_supply/bloc/login/liff_login_state.dart';
@@ -96,11 +97,13 @@ void main() {
       build: () => LiffLoginBloc(
         liff: FakeLiff(loggedIn: true, token: 'line-token'),
         client: MockClient(
-          (request) async => jsonResponse({'detail': 'not linked'}, 403),
+          (request) async => jsonResponse({'detail': 'not linked', 'visitor_id': 'v1'}, 403),
         ),
       ),
       act: (bloc) => bloc.add(LiffInitRequested()),
       expect: () => [isA<LiffInitializing>(), isA<LiffLanding>()],
+      // System log: signing up from here is the person who added the bot.
+      verify: (_) => expect(EventLog.instance.visitorId, 'v1'),
     );
 
     blocTest<LiffLoginBloc, LiffLoginState>(

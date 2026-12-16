@@ -6,7 +6,12 @@ import 'package:cocoa_supply/bloc/bloc.dart';
 import 'package:cocoa_supply/config/sentry_config.dart';
 import 'package:cocoa_supply/route.dart';
 import 'package:cocoa_supply/services/tour_controller.dart';
+import 'package:cocoa_supply/services/event_log.dart';
+import 'package:cocoa_supply/services/flow.dart';
+import 'package:cocoa_supply/services/service_provider.dart';
+import 'package:cocoa_supply/services/replay.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cocoa_supply/services/liff_api.dart';
 import 'package:cocoa_supply/services/url_strategy.dart';
 import 'package:cocoa_supply/theme/app_theme.dart';
 
@@ -26,6 +31,7 @@ Future<void> main() async {
   // pattern as liff_service.dart) — flutter_web_plugins needs
   // dart:ui_web, which isn't available on the VM test target or native
   // builds, so it can't be called/imported unconditionally here.
+  chatLinkToken; // read from the address before anything navigates
   configureUrlStrategy();
 
   // X-2d: error tracking. Empty sentryDsn (the default) disables the SDK
@@ -43,9 +49,27 @@ Future<void> main() async {
       // A guided tour that was running when the app was closed carries on.
       WidgetsFlutterBinding.ensureInitialized();
       await TourController.instance.restore();
+      // System log: send what is left from the last run, read the settings.
+      // Not awaited -- logging never holds up the app.
+      EventLog.instance.useToken(ServiceProvider.currentToken);
+      // Replay only when an admin turned it on (posthog.replay_enabled).
+      EventLog.instance.start().then((_) => startReplay(EventLog.instance.replayEnabled));
+      WidgetsBinding.instance.addObserver(_AppLifecycle());
       runApp(const MyApp());
     },
   );
+}
+
+/// Leaving the app sends the queue at once; the live page shows "away".
+class _AppLifecycle with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      UserFlow.appPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      UserFlow.appResumed();
+    }
+  }
 }
 
 class MyApp extends StatelessWidget {

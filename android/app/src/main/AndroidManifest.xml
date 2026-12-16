@@ -3,6 +3,9 @@
         android:label="cocoa_supply"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- System log: PostHog starts only when replay is switched on
+             (lib/services/replay.dart), never by itself. -->
+        <meta-data android:name="com.posthog.posthog.AUTO_INIT" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

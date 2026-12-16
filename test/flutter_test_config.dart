@@ -12,6 +12,8 @@ import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cocoa_supply/services/event_log.dart';
+import 'package:cocoa_supply/services/flow.dart';
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // setUp (not a bare call before testMain) so storage resets before EACH
@@ -20,5 +22,12 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // same as why SharedPreferences.setMockInitialValues({}) is called from
   // inside every test file's own setUp() rather than once at the top.
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  // System log off: screens start attempts, and a live log would leave
+  // timers running past the test. test/services/event_log_test.dart turns
+  // its own one on.
+  setUp(() {
+    EventLog.instance = EventLog(enabled: false);
+    UserFlow.reset();
+  });
   await testMain();
 }

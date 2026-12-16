@@ -56,12 +56,19 @@ jobs:
       # SENTRY_DSN (X-2d) -- same pattern, optional repo secret. Empty/unset
       # is fine: config/sentry_config.dart defaults to '', which disables
       # the SDK entirely, so this test build works with or without it set.
+      #
+      # POSTHOG_KEY (system log, session replay) -- the PostHog project token.
+      # It is public by design (it can only send data, never read it) and is
+      # visible in any web build anyway, so it sits here, not in a secret.
+      # Recording still starts only when an admin turns on
+      # posthog.replay_enabled in the web app's System log settings.
       - name: Build web
         run: |
           flutter build web \
             --base-href /mobile-app/ \
             --dart-define=API_BASE_URL=${{ secrets.API_BASE_URL }} \
-            --dart-define=SENTRY_DSN=${{ secrets.SENTRY_DSN }}
+            --dart-define=SENTRY_DSN=${{ secrets.SENTRY_DSN }} \
+            --dart-define=POSTHOG_KEY=phc_m5HiZ9nFH6ZmuznmSH4Gqcd9nsUHALwqxT6tAEhhjEjC
 
       # The LIFF Endpoint URL (LINE Developers Console) is
       # https://<org>.github.io/mobile-app/liff-link. Without a file for that
