@@ -73,6 +73,28 @@ void main() {
     expect(nextButton().onPressed, isNull);
   });
 
+  // E2E H-A3-1: with every text field filled first, picking the founding
+  // date last left "ถัดไป" disabled until another field was typed in.
+  testWidgets('"ถัดไป" turns on when the founding date is the last thing picked', (tester) async {
+    await tester.pumpWidget(wrapPage(const HubRegisterPage()));
+    await tester.pumpAndSettle();
+
+    ElevatedButton nextButton() => tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'ถัดไป'));
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'จุดรับซื้อกลาง');
+    await tester.enterText(fields.at(1), 'สมชาย ใจดี');
+    await tester.enterText(fields.at(2), '0812345678');
+    await tester.pump();
+    expect(nextButton().onPressed, isNull); // the date is still empty
+
+    final dayUp = find.descendant(of: find.byType(DateInput), matching: find.byIcon(Icons.add)).first;
+    await tester.ensureVisible(dayUp);
+    await tester.tap(dayUp);
+    await tester.pump();
+
+    expect(nextButton().onPressed, isNotNull);
+  });
+
   testWidgets('back button (เปลี่ยนประเภทสมาชิก-equivalent ยกเลิก) pops the page on step 1', (tester) async {
     await tester.pumpWidget(wrapPage(
       Builder(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Component สำหรับ Form Input ที่นำมาใช้ซ้ำได้
 class FormInput extends StatelessWidget {
@@ -16,6 +17,10 @@ class FormInput extends StatelessWidget {
   final Widget? prefixIcon;
   final VoidCallback? onTap;
   final bool readOnly;
+  // Limits what can be typed (e.g. digits only); none by default.
+  final List<TextInputFormatter>? inputFormatters;
+  // When the error shows; by default only when the form is validated.
+  final AutovalidateMode? autovalidateMode;
 
   const FormInput({
     super.key,
@@ -33,6 +38,8 @@ class FormInput extends StatelessWidget {
     this.prefixIcon,
     this.onTap,
     this.readOnly = false,
+    this.inputFormatters,
+    this.autovalidateMode,
   });
 
   @override
@@ -72,6 +79,8 @@ class FormInput extends StatelessWidget {
                 ? TextInputType.multiline
                 : keyboardType,
             validator: validator,
+            inputFormatters: inputFormatters,
+            autovalidateMode: autovalidateMode,
             onTap: onTap,
             readOnly: readOnly,
 

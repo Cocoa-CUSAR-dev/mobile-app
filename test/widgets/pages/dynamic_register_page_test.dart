@@ -15,10 +15,13 @@
 // afterwards so the framework doesn't report "A Timer is still pending".
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cocoa_supply/widgets/components/dropdown_input.dart';
 import 'package:cocoa_supply/widgets/components/tree_dot_loading.dart';
+import 'package:cocoa_supply/widgets/components/upload_input.dart';
 import 'package:cocoa_supply/widgets/pages/dynamic_register_page.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -465,6 +468,76 @@ void main() {
 
       expect(find.text('มีข้อมูลเดิมจากครั้งล่าสุด'), findsNothing);
       expect(find.widgetWithText(TextFormField, 'พิมพ์เอง'), findsOneWidget);
+    });
+  });
+
+  // docs-and-plan#391: a photo question (IMAGE) picks a photo, uploads it
+  // when the farmer saves, and sends the returned fileId as the answer.
+  group('photo question', () {
+    final photoForm = _formWith([
+      {'fieldName': 'upload', 'label': 'แนบภาพประกอบ', 'inputType': 'IMAGE', 'isMandatory': true, 'isActive': true, 'sortOrder': 1},
+    ]);
+
+    Future<List<http.Request>> openAndPick(WidgetTester tester, {required int uploadStatus}) async {
+      final requests = <http.Request>[];
+      FlutterSecureStorage.setMockInitialValues({});
+      final client = MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.endsWith('/photos')) {
+          return uploadStatus == 201
+              ? jsonResponse({'file_id': 'f-123', 'image_url': 'https://r2/x'}, 201)
+              : jsonResponse({'error': 'รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP'}, uploadStatus);
+        }
+        if (request.method == 'POST') return jsonResponse({}, 201);
+        if (request.url.path.endsWith('/form')) return jsonResponse({'form': photoForm}, 200);
+        return http.Response('', 404);
+      });
+      await tester.pumpWidget(wrapPage(
+        const DynamicRegisterPage(handler: 'farm_activity', taskId: 't1', status: 'NOT_STARTED'),
+        client: client,
+      ));
+      await tester.pumpAndSettle();
+      await _flushPendingTimers(tester);
+
+      // a photo picker, not a text box; nothing picked yet -> can't save
+      expect(find.byType(UploadInput), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      final save = find.widgetWithText(ElevatedButton, 'บันทึกข้อมูล');
+      expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
+
+      tester.widget<UploadInput>(find.byType(UploadInput)).controller.value =
+          PlatformFile(name: 'leaf.jpg', size: 4, bytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0]));
+      await tester.pump();
+      expect(find.text('leaf.jpg'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      return requests;
+    }
+
+    testWidgets('uploads the photo, then sends its fileId as the answer', (tester) async {
+      final requests = await openAndPick(tester, uploadStatus: 201);
+
+      final upload = requests.firstWhere((r) => r.url.path.endsWith('/tasks/t1/photos'));
+      expect(upload.method, 'POST');
+      expect(upload.headers['content-type'], startsWith('multipart/form-data'));
+      final submit = requests.firstWhere((r) => r.url.path.endsWith('/tasks/t1/responses'));
+      expect(jsonDecode(submit.body), {'answer': {'upload': 'f-123'}});
+      expect(requests.indexOf(upload), lessThan(requests.indexOf(submit)));
+      expect(find.text('บันทึกสำเร็จ'), findsOneWidget);
+      await _flushPendingTimers(tester);
+    });
+
+    testWidgets('a refused photo says why and sends nothing', (tester) async {
+      final requests = await openAndPick(tester, uploadStatus: 400);
+
+      expect(requests.where((r) => r.url.path.endsWith('/responses')), isEmpty);
+      expect(find.textContaining('อัปโหลดรูปไม่สำเร็จ'), findsOneWidget);
+      expect(find.text('leaf.jpg'), findsOneWidget); // still picked, can retry
+      await _flushPendingTimers(tester);
     });
   });
 }

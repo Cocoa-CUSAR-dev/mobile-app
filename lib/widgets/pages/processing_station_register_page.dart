@@ -221,7 +221,12 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
   }
 
   Widget _date(String key, String label, {bool isReq = false}) {
-    return DateInput(label: label, controller: _controllers[key]!, isRequired: isReq);
+    return DateInput(
+      label: label,
+      controller: _controllers[key]!,
+      isRequired: isReq,
+      onChanged: () => setState(() {}),
+    );
   }
 
   Widget _dropdown(String key, String label, {bool isReq = false}) {
@@ -249,6 +254,7 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
                   }
                 }
                 _currentFormData[key] = val;
+                if (key == 'subdistrict_id') _fillZipCode(items, val);
               });
             },
             itemLabelBuilder: (opt) {
@@ -265,6 +271,19 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
     );
   }
 
+  /// The picked subdistrict's postcode into the zip code step, as the
+  /// role registration does. The subdistrict list already carries it
+  /// (`zip_code`), so nothing more is asked of the API. A subdistrict with no
+  /// postcode leaves whatever was typed.
+  void _fillZipCode(List<Map<String, dynamic>> subdistricts, dynamic subdistrictId) {
+    for (final option in subdistricts) {
+      if (option.values.isEmpty || option.values.first != subdistrictId) continue;
+      final zip = option['zip_code']?.toString() ?? '';
+      if (zip.isNotEmpty) _controllers['zip_code']!.text = zip;
+      return;
+    }
+  }
+
   Widget _gis(String key, String label) {
     return GISInput(
       label: label,
@@ -275,7 +294,7 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
       onChanged: (newData) {
         setState(() {
           _currentFormData[key] = newData.points.isEmpty 
-            ? null 
+            ? <Map<String, double>>[] 
             : newData.points.map((p) => {'lat': p.latitude, 'lng': p.longitude}).toList();
         });
       },

@@ -201,6 +201,7 @@ class _HubRegisterPageState extends State<HubRegisterPage> {
               label: 'วันที่ก่อตั้ง',
               controller: _controllers['found_date']!,
               isReq: true,
+              onChanged: () => setState(() {}),
             ),
             FormHelper.buildInput(
               label: 'ชื่อผู้ติดต่อ',
@@ -267,7 +268,7 @@ class _HubRegisterPageState extends State<HubRegisterPage> {
               areaM2: (_currentFormData['gis_area_m2'] ?? 0.0) as double,
               onChanged: (newData) => setState(() {
                 _currentFormData['gis'] = newData.points.isEmpty 
-                    ? null 
+                    ? <Map<String, double>>[] 
                     : newData.points.map((p) => {'lat': p.latitude, 'lng': p.longitude}).toList();
                 _currentFormData['gis_area_m2'] = newData.areaM2;
               }),

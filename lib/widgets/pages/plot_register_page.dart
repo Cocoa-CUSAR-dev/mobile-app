@@ -286,7 +286,7 @@ class _PlotRegisterPageState extends State<PlotRegisterPage> {
       onChanged: (newData) {
         setState(() {
           _currentFormData[key] = newData.points.isEmpty
-              ? null
+              ? <Map<String, double>>[]
               : newData.points
                     .map((p) => {'lat': p.latitude, 'lng': p.longitude})
                     .toList();

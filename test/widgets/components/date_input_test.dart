@@ -30,6 +30,21 @@ void main() {
       expect(controller.text, '2026-01-12');
     });
 
+    testWidgets('tells the page after the date is written (onChanged)', (tester) async {
+      final controller = TextEditingController(text: '2026-01-11');
+      final seen = <String>[];
+      await tester.pumpWidget(wrap(DateInput(
+        label: 'วันที่',
+        controller: controller,
+        onChanged: () => seen.add(controller.text),
+      )));
+
+      await tester.tap(find.byIcon(Icons.add).first);
+      await tester.pump();
+
+      expect(seen, ['2026-01-12']);
+    });
+
     testWidgets('day rolls over into the next month correctly', (tester) async {
       final controller = TextEditingController(text: '2026-01-31');
       await tester.pumpWidget(wrap(DateInput(label: 'วันที่', controller: controller)));
