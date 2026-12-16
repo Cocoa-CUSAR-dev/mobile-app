@@ -157,9 +157,18 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
   // ==========================================
   // Validation ของหน้าปัจจุบัน
   // ==========================================
+  // A Thai ID card number is 13 digits (team decision: no check digit).
+  static final _idCardPattern = RegExp(r'^[0-9]{13}$');
+
   bool _isCurrentStepValid() {
     if (_pickedRoles.isEmpty) return false;
     for (String key in _steps[_currentStep]) {
+      // A badly formed ID card number blocks "next" even when the field is
+      // optional: any text used to be accepted (E2E P-A1-2).
+      if (key == 'id_card_number') {
+        final idCard = _controllers[key]?.text.trim() ?? '';
+        if (idCard.isNotEmpty && !_idCardPattern.hasMatch(idCard)) return false;
+      }
       if (!_isRequired(key)) continue;
 
       if (key.endsWith('_id')) { // กลุ่ม Dropdown
@@ -606,7 +615,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
           case 'first_name': return _input(key, 'ชื่อจริง', isReq);
           case 'last_name': return _input(key, 'นามสกุล', isReq);
           case 'nickname': return _input(key, 'ชื่อเล่น', isReq);
-          case 'id_card_number': return _input(key, 'เลขบัตรประชาชน', isReq);
+          case 'id_card_number': return _idCardInput(key, isReq);
           case 'address_detail': return _input(key, 'ที่อยู่ (บ้านเลขที่/หมู่/ถนน)', isReq);
           case 'zip_code': return _input(key, 'รหัสไปรษณีย์', isReq);
           case 'phone_number': return _phoneInput(key, isReq);
@@ -664,6 +673,26 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
       controller: _controllers[key]!,
       isReq: isReq,
       onChanged: () => setState(() {}) // อัพเดตปุ่มถัดไปเมื่อพิมพ์
+    );
+  }
+
+  Widget _idCardInput(String key, bool isReq) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: FormInput(
+        label: 'เลขบัตรประชาชน',
+        hintText: 'ตัวเลข 13 หลัก',
+        controller: _controllers[key]!,
+        isRequired: isReq,
+        keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() {}),
+        validator: (v) {
+          final value = v?.trim() ?? '';
+          if (value.isEmpty) return isReq ? 'กรุณาระบุเลขบัตรประชาชน' : null;
+          if (!_idCardPattern.hasMatch(value)) return 'เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก';
+          return null;
+        },
+      ),
     );
   }
 

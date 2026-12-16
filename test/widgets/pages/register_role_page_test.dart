@@ -166,6 +166,43 @@ void main() {
     expect(find.text('0812345678'), findsOneWidget);
   });
 
+  testWidgets('the ID card number must be 13 digits before "ถัดไป" turns on', (tester) async {
+    // E2E P-A1-2: any text used to be accepted.
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrapPage(
+      const RegisterRolePage(prefill: {
+        'first_name': 'สมชาย',
+        'last_name': 'โกโก้ดี',
+        'nickname': 'สม',
+        'birth_date': '1972-03-12',
+        'phone_number': '0812345678',
+        'province_id': 'p1',
+        'district_id': 'd1',
+        'subdistrict_id': 's1',
+      }),
+      client: _placesClient(),
+    ));
+    await tester.pumpAndSettle();
+
+    await pickAndContinue(tester, ['ผู้รวบรวม (Hub)']);
+    await tapNext(tester); // about you
+    await tapNext(tester); // address
+    expect(find.text('บัตรประชาชน'), findsOneWidget);
+
+    ElevatedButton next() => tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'ถัดไป'));
+    for (final bad in ['abcdefghijklm', '123456789012', '12345678901234', '12345 6789012']) {
+      await tester.enterText(find.byType(TextFormField).first, bad);
+      await tester.pump();
+      expect(next().onPressed, isNull, reason: bad);
+    }
+
+    await tester.enterText(find.byType(TextFormField).first, '1234567890123');
+    await tester.pump();
+    expect(next().onPressed, isNotNull);
+  });
+
   testWidgets('review shows every answer once, and "แก้ไข" goes back to that page', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3.0;

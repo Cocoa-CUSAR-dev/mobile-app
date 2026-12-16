@@ -221,7 +221,12 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
   }
 
   Widget _date(String key, String label, {bool isReq = false}) {
-    return DateInput(label: label, controller: _controllers[key]!, isRequired: isReq);
+    return DateInput(
+      label: label,
+      controller: _controllers[key]!,
+      isRequired: isReq,
+      onChanged: () => setState(() {}),
+    );
   }
 
   Widget _dropdown(String key, String label, {bool isReq = false}) {
@@ -275,7 +280,7 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
       onChanged: (newData) {
         setState(() {
           _currentFormData[key] = newData.points.isEmpty 
-            ? null 
+            ? <Map<String, double>>[] 
             : newData.points.map((p) => {'lat': p.latitude, 'lng': p.longitude}).toList();
         });
       },
