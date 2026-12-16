@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cocoa_supply/bloc/dynamic/dynamic.dart';
 import 'package:cocoa_supply/route.dart';
@@ -685,6 +686,13 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
         controller: _controllers[key]!,
         isRequired: isReq,
         keyboardType: TextInputType.number,
+        // Digits only, at most 13, and say what is wrong while typing: the
+        // disabled "ถัดไป" alone does not tell the user why.
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(13),
+        ],
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         onChanged: (_) => setState(() {}),
         validator: (v) {
           final value = v?.trim() ?? '';

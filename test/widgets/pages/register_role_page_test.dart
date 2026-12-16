@@ -192,15 +192,27 @@ void main() {
     expect(find.text('บัตรประชาชน'), findsOneWidget);
 
     ElevatedButton next() => tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'ถัดไป'));
-    for (final bad in ['abcdefghijklm', '123456789012', '12345678901234', '12345 6789012']) {
-      await tester.enterText(find.byType(TextFormField).first, bad);
-      await tester.pump();
-      expect(next().onPressed, isNull, reason: bad);
-    }
+    final field = find.byType(TextFormField).first;
+    String typed() => tester.widget<TextFormField>(field).controller!.text;
 
-    await tester.enterText(find.byType(TextFormField).first, '1234567890123');
+    // Only digits go in, at most 13 of them.
+    await tester.enterText(field, 'ab12-34 5');
+    await tester.pump();
+    expect(typed(), '12345');
+    await tester.enterText(field, '12345678901234');
+    await tester.pump();
+    expect(typed(), '1234567890123');
+
+    // Too short: "ถัดไป" stays off, and the field says why while typing.
+    await tester.enterText(field, '123456789012');
+    await tester.pump();
+    expect(next().onPressed, isNull);
+    expect(find.text('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก'), findsOneWidget);
+
+    await tester.enterText(field, '1234567890123');
     await tester.pump();
     expect(next().onPressed, isNotNull);
+    expect(find.text('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก'), findsNothing);
   });
 
   testWidgets('review shows every answer once, and "แก้ไข" goes back to that page', (tester) async {
