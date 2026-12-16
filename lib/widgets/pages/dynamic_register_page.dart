@@ -187,6 +187,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           controller: _controllers[key]!,
           isReq: isReq,
           isTime: inputType == 'DATETIME',
+          onChanged: () => setState(() {}),
         );
 
       case 'GEODATA':
@@ -200,7 +201,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
           areaM2: (_currentFormData['${key}_area_m2'] ?? 0.0) as double,
           onChanged: (newData) => setState(() {
             _currentFormData[key] = newData.points.isEmpty
-                ? null
+                ? <Map<String, double>>[]
                 : newData.points.map((p) => {'lat': p.latitude, 'lng': p.longitude}).toList();
             _currentFormData['${key}_area_m2'] = newData.areaM2;
           }),
