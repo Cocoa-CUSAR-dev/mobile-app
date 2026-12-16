@@ -9,6 +9,8 @@ import 'package:uuid/uuid.dart';
 
 class TaskBloc extends Bloc<TaskEvent, TaskState> {
   final TaskService _taskService;
+  // The form page uploads photos through the same service (and client).
+  TaskService get taskService => _taskService;
 
   // คิวในเครื่อง (ผ่าน ServiceProvider -- secure storage หลัง APP-2)
   final ServiceProvider<Map<String, dynamic>> _queueService = ServiceProvider(
