@@ -339,6 +339,10 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
     final picked = _photos.entries.where((e) => e.value.hasFile).toList();
     if (picked.isEmpty) return true;
     final store = context.read<TaskBloc>().photoStore;
+    // Saving a photo of a few MB (IndexedDB on the web) takes a moment: keep
+    // the save buttons off meanwhile, or a second tap keeps it twice and
+    // sends the answer twice.
+    setState(() => _isLoading = true);
     try {
       for (final entry in picked) {
         final file = entry.value.value!;
@@ -358,6 +362,8 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
         AppSnackBar.show(context, 'เก็บรูปไว้ในเครื่องไม่สำเร็จ: $e', type: AppSnackBarType.error);
       }
       return false;
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

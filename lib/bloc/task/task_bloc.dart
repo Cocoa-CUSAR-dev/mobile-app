@@ -390,7 +390,6 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
           // The photo is gone from the device: no retry can send it, so the
           // farmer gets the row back as a draft to pick a photo again.
           final missingPhoto = e is MissingLocalPhoto;
-          if (e is MissingLocalPhoto) (item['answer'] as Map)[e.field] = null;
           // A row the server rejects (docs-and-plan#223) would be rejected
           // again on every sync, forever. Turn it into the task's draft so
           // the farmer can open it, fix it and send it -- unless the task
@@ -401,6 +400,11 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
           if ((missingPhoto || (e is ServerRejection && e.isPermanent)) && !hasDraft) {
             item['is_draft'] = true;
             item['status'] = 'DRAFT';
+            // Cleared only in a draft, where the farmer picks the photo
+            // again. A row that stays PENDING keeps its placeholder, so a
+            // later sync fails the same way instead of sending the answer
+            // without its photo.
+            if (e is MissingLocalPhoto) (item['answer'] as Map)[e.field] = null;
           }
           remaining.add(item);
           continue;

@@ -49,10 +49,13 @@ class _IndexedDbPhotoStore implements PhotoStore {
 
   @override
   Future<String> save(String name, Uint8List bytes) async {
-    final id = _uuid.v4();
+    final now = DateTime.now();
+    // The save time leads the id, so savedTimes() needs only the keys and
+    // never reads photos of a few MB each.
+    final id = webPhotoId(now, _uuid.v4());
     final value = {
       'name': name,
-      'savedAt': DateTime.now().millisecondsSinceEpoch,
+      'savedAt': now.millisecondsSinceEpoch,
     }.jsify() as JSObject;
     value.setProperty('bytes'.toJS, bytes.toJS);
     await _run('readwrite', (store) => store.put(value, id.toJS));
@@ -85,8 +88,8 @@ class _IndexedDbPhotoStore implements PhotoStore {
     final times = <String, DateTime>{};
     for (final key in keys) {
       final id = (key as JSString).toDart;
-      final photo = await read(id);
-      if (photo != null) times[id] = photo.savedAt;
+      final savedAt = webPhotoSavedAt(id) ?? (await read(id))?.savedAt;
+      if (savedAt != null) times[id] = savedAt;
     }
     return times;
   }

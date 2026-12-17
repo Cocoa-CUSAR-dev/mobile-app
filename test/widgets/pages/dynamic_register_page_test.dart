@@ -14,6 +14,7 @@
 // frames once the spinner is gone) — every test flushes it explicitly
 // afterwards so the framework doesn't report "A Timer is still pending".
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -559,6 +560,32 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
+    testWidgets('the save buttons are off while the photo is being kept, so a second tap does nothing', (tester) async {
+      final requests = <http.Request>[];
+      final photos = _SlowPhotoStore();
+      await pumpOpener(tester, backend(requests), photos);
+      tester.widget<UploadInput>(find.byType(UploadInput)).controller.value = leaf;
+      await tester.pump();
+
+      await tester.tap(saveButton());
+      await tester.pump();
+      // Saving shows a spinner on the button, and every button is off.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pump();
+      for (final button in tester.widgetList<ElevatedButton>(find.byType(ElevatedButton))) {
+        expect(button.onPressed, isNull);
+      }
+
+      photos.gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      expect(photos.saves, 1);
+      expect(requests.where((r) => r.url.path.endsWith('/tasks/t1/responses')), hasLength(1));
+      await _flushPendingTimers(tester);
+    });
+
     testWidgets('no signal: "kept on the phone", with the photo, to send later', (tester) async {
       final photos = MemoryPhotoStore();
       await pumpOpener(tester, backend([], offline: true), photos);
@@ -612,4 +639,17 @@ void main() {
       await _flushPendingTimers(tester);
     });
   });
+}
+
+/// A store whose save waits for [gate], like a slow IndexedDB write.
+class _SlowPhotoStore extends MemoryPhotoStore {
+  final gate = Completer<void>();
+  int saves = 0;
+
+  @override
+  Future<String> save(String name, Uint8List bytes) async {
+    saves++;
+    await gate.future;
+    return super.save(name, bytes);
+  }
 }

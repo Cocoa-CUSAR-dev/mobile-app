@@ -38,6 +38,17 @@ Set<String> localPhotoIdsIn(Object? answer) => {
           if (localPhotoId(value) case final id?) id,
     };
 
+/// A web store id: the save time in milliseconds, then a uuid.
+String webPhotoId(DateTime savedAt, String uuid) => '${savedAt.millisecondsSinceEpoch}-$uuid';
+
+/// The save time a web store id starts with, or null for an id without one.
+/// A bare uuid's first group is 8 characters, the time is 13 digits.
+DateTime? webPhotoSavedAt(String id) {
+  final dash = id.indexOf('-');
+  final millis = dash >= 12 ? int.tryParse(id.substring(0, dash)) : null;
+  return millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+}
+
 class StoredPhoto {
   final String name;
   final Uint8List bytes;

@@ -216,4 +216,51 @@ void main() {
 
     expect(photos.photos.keys, unorderedEquals([draftPhoto, fresh]));
   });
+
+  test('a photo gone from the phone while the task already has a draft: not sent without it', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'pending_task_queue': jsonEncode([
+        {'task_id': 't1', 'answer': {'description': 'draft'}, 'is_draft': true, 'status': 'DRAFT'},
+        {
+          'task_id': 't1',
+          'answer': {'description': 'x', 'upload': localPhotoRef('missing')},
+          'is_draft': false,
+          'is_edit': false,
+          'is_multiple_submit': true,
+          'status': 'PENDING',
+        },
+      ]),
+    });
+    final seen = <http.BaseRequest>[];
+    final bloc = TaskBloc(taskService: TaskService(client: _backend(seen)), photoStore: photos);
+
+    await _sync(bloc);
+    await _sync(bloc);
+
+    expect(seen.where((r) => r.url.path.endsWith('/responses')), isEmpty);
+    final queued = await _queue();
+    expect(queued, hasLength(2));
+    expect(queued.last['status'], 'PENDING');
+    expect(queued.last['answer'], {'description': 'x', 'upload': localPhotoRef('missing')});
+  });
+
+  test('an upload answered without a file id is refused, not retried as "no signal"', () async {
+    final seen = <http.BaseRequest>[];
+    final bloc = TaskBloc(
+      taskService: TaskService(client: _backend(seen, photo: () => jsonResponse({}, 201))),
+      photoStore: photos,
+    );
+
+    final result = await _submit(bloc, {'upload': photoRef});
+
+    expect(result.outcome, SubmitOutcome.rejected);
+    expect((await _queue()).single['status'], 'DRAFT');
+  });
+
+  test('a web photo id carries its save time; a bare uuid does not', () {
+    final at = DateTime.fromMillisecondsSinceEpoch(1797000000000);
+    expect(webPhotoSavedAt(webPhotoId(at, '1b4e28ba-2fa1-11d2-883f-0016d3cca427')), at);
+    expect(webPhotoSavedAt('12345678-2fa1-11d2-883f-0016d3cca427'), isNull);
+    expect(webPhotoSavedAt('mem-0'), isNull);
+  });
 }
