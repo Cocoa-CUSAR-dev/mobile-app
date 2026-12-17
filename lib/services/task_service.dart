@@ -48,7 +48,12 @@ class TaskService {
   Future<String> uploadPhoto(String taskId, {required List<int> bytes, required String filename}) async {
     final decoded = await _provider.uploadFile('$taskId/photos', field: 'image', bytes: bytes, filename: filename);
     final Object? fileId = decoded is Map ? (decoded['file_id'] ?? decoded['fileId']) : null;
-    if (fileId == null) throw 'อัปโหลดรูปไม่สำเร็จ';
+    // The server took the file but named no id. Not "no signal": retrying
+    // would upload the same photo again on every sync, so the answer goes
+    // back to the farmer instead (docs-and-plan#394).
+    if (fileId == null) {
+      throw ServerRejection(422, 'อัปโหลดรูปไม่สำเร็จ', decoded is Map<String, dynamic> ? decoded : null);
+    }
     return fileId.toString();
   }
 

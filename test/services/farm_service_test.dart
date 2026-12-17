@@ -140,7 +140,22 @@ void main() {
 
       await expectLater(
         provider.uploadFile('farm-1/image', field: 'image', bytes: [1], filename: 'x.gif'),
-        throwsA('รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP'),
+        throwsA(isA<ServerRejection>()
+            .having((e) => e.message, 'message', 'รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP')
+            .having((e) => e.isPermanent, 'isPermanent', isTrue)),
+      );
+    });
+
+    test("prefers the field's own reason from a 422 (docs-and-plan#394)", () async {
+      final client = MockClient((request) async => jsonResponse({
+            'detail': 'Invalid input',
+            'fields': {'image': 'รูปต้องมีขนาดไม่เกิน 5 MB'},
+          }, 422));
+      final provider = ServiceProvider(endpoint: ApiEndpoints.farms, isRealApi: true, storageKey: 'farms', client: client);
+
+      await expectLater(
+        provider.uploadFile('farm-1/image', field: 'image', bytes: [1], filename: 'x.jpg'),
+        throwsA(isA<ServerRejection>().having((e) => e.message, 'message', 'รูปต้องมีขนาดไม่เกิน 5 MB')),
       );
     });
   });
