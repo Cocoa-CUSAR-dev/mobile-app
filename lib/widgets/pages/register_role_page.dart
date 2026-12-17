@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cocoa_supply/bloc/dynamic/dynamic.dart';
 import 'package:cocoa_supply/route.dart';
@@ -6,6 +7,7 @@ import 'package:cocoa_supply/config/api_endpoints.dart';
 import 'package:cocoa_supply/config/roles.dart';
 import 'package:cocoa_supply/services/role_profile_payload.dart';
 import 'package:cocoa_supply/services/role_registration.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
 import 'package:cocoa_supply/services/tour_controller.dart';
 import 'package:cocoa_supply/widgets/components/tour_step.dart';
@@ -93,6 +95,25 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
 
   bool get _editing => widget.editRole != null;
 
+  // System log: choosing a role and filling the profile is the rest of signing
+  // up, so it carries on the sign-up page's attempt. Someone who made an
+  // account earlier and stopped here starts a new one. Null when adding or
+  // editing a role later on.
+  UserFlow? _flow;
+  bool _done = false;
+
+  /// The page reporting to the attempt. A page that closes after another took
+  /// over must not say the person gave up.
+  static _RegisterRolePageState? _reporting;
+  final Map<String, String> _lastText = {};
+
+  /// Report the page on screen (enter() ignores the one already reported).
+  void _logStep() => _flow?.enter(_choosingRoles
+      ? 'choose_role'
+      : _reviewing
+          ? 'review'
+          : const ['personal_details', 'address', 'role_details'][_currentStep]);
+
   bool get _addingRole => widget.ownedRoles.isNotEmpty && !_editing;
 
   /// Editing: also write the shared fields (name, phone, address) into the
@@ -130,6 +151,14 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
     for (final controller in _controllers.values) {
       controller.addListener(_onAnswerChanged);
     }
+    if (!_addingRole && !_editing) {
+      _reporting = this;
+      final open = UserFlow.current;
+      _flow = open != null && open.isOpen && open.name == 'register'
+          ? open
+          : UserFlow.start('register', props: {'from': 'role'});
+      _controllers.forEach((key, c) => _lastText[key] = c.text);
+    }
     // Guided tour (docs-and-plan#313): right after sign-up only, not when
     // adding or editing a role from the profile sheet.
     if (!_addingRole && !_editing) {
@@ -140,11 +169,22 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
   }
 
   void _onAnswerChanged() {
+    if (_flow != null) {
+      _controllers.forEach((key, c) {
+        if (_lastText[key] == c.text) return;
+        _lastText[key] = c.text;
+        _flow?.fieldChanged(key, length: c.text.length);
+      });
+    }
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    if (identical(_reporting, this)) {
+      _reporting = null;
+      if (!_done) _flow?.abandon('closed');
+    }
     _controllers.forEach((_, c) {
       c.removeListener(_onAnswerChanged);
       c.dispose();
@@ -157,9 +197,18 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
   // ==========================================
   // Validation ของหน้าปัจจุบัน
   // ==========================================
+  // A Thai ID card number is 13 digits (team decision: no check digit).
+  static final _idCardPattern = RegExp(r'^[0-9]{13}$');
+
   bool _isCurrentStepValid() {
     if (_pickedRoles.isEmpty) return false;
     for (String key in _steps[_currentStep]) {
+      // A badly formed ID card number blocks "next" even when the field is
+      // optional: any text used to be accepted (E2E P-A1-2).
+      if (key == 'id_card_number') {
+        final idCard = _controllers[key]?.text.trim() ?? '';
+        if (idCard.isNotEmpty && !_idCardPattern.hasMatch(idCard)) return false;
+      }
       if (!_isRequired(key)) continue;
 
       if (key.endsWith('_id')) { // กลุ่ม Dropdown
@@ -260,9 +309,12 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
     setState(() => _isLoading = false);
 
     if (_failedRoles.isNotEmpty) {
+      _flow?.error('rejected');
       AppSnackBar.show(context, 'บันทึกไม่สำเร็จบางบทบาท กรุณาลองอีกครั้ง', type: AppSnackBarType.error);
       return;
     }
+    _done = true;
+    _flow?.finished();
     final names = _rolesInOrder.map(roleLabel).join(', ');
     AppSnackBar.show(
       context,
@@ -325,6 +377,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
 
   @override
   Widget build(BuildContext context) {
+    _logStep();
     return SimpleScaffold(
       title: _editing ? 'แก้ไขข้อมูล${roleLabel(widget.editRole!)}' : '',
       showBackButton: _addingRole || _editing,
@@ -606,7 +659,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
           case 'first_name': return _input(key, 'ชื่อจริง', isReq);
           case 'last_name': return _input(key, 'นามสกุล', isReq);
           case 'nickname': return _input(key, 'ชื่อเล่น', isReq);
-          case 'id_card_number': return _input(key, 'เลขบัตรประชาชน', isReq);
+          case 'id_card_number': return _idCardInput(key, isReq);
           case 'address_detail': return _input(key, 'ที่อยู่ (บ้านเลขที่/หมู่/ถนน)', isReq);
           case 'zip_code': return _input(key, 'รหัสไปรษณีย์', isReq);
           case 'phone_number': return _phoneInput(key, isReq);
@@ -667,6 +720,33 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
     );
   }
 
+  Widget _idCardInput(String key, bool isReq) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: FormInput(
+        label: 'เลขบัตรประชาชน',
+        hintText: 'ตัวเลข 13 หลัก',
+        controller: _controllers[key]!,
+        isRequired: isReq,
+        keyboardType: TextInputType.number,
+        // Digits only, at most 13, and say what is wrong while typing: the
+        // disabled "ถัดไป" alone does not tell the user why.
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(13),
+        ],
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        onChanged: (_) => setState(() {}),
+        validator: (v) {
+          final value = v?.trim() ?? '';
+          if (value.isEmpty) return isReq ? 'กรุณาระบุเลขบัตรประชาชน' : null;
+          if (!_idCardPattern.hasMatch(value)) return 'เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก';
+          return null;
+        },
+      ),
+    );
+  }
+
   Widget _phoneInput(String key, bool isReq) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -701,6 +781,7 @@ class _RegisterRolePageState extends State<RegisterRolePage> {
           options: snapshot.data ?? [],
           currentValue: _currentFormData[key],
           onChanged: (val) {
+            _flow?.fieldChanged(key);
             onChanged(val);
             setState(() {});
           },

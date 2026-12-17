@@ -42,6 +42,21 @@ class TaskService {
     }
   }
 
+  /// อัปโหลดรูปของคำถามแบบรูป (IMAGE) ก่อนส่งคำตอบ (docs-and-plan#391)
+  /// POST /tasks/:taskId/photos (multipart field "image") คืน fileId
+  /// ซึ่งเป็นค่าที่ใส่ในคำตอบของคำถามนั้น
+  Future<String> uploadPhoto(String taskId, {required List<int> bytes, required String filename}) async {
+    final decoded = await _provider.uploadFile('$taskId/photos', field: 'image', bytes: bytes, filename: filename);
+    final Object? fileId = decoded is Map ? (decoded['file_id'] ?? decoded['fileId']) : null;
+    // The server took the file but named no id. Not "no signal": retrying
+    // would upload the same photo again on every sync, so the answer goes
+    // back to the farmer instead (docs-and-plan#394).
+    if (fileId == null) {
+      throw ServerRejection(422, 'อัปโหลดรูปไม่สำเร็จ', decoded is Map<String, dynamic> ? decoded : null);
+    }
+    return fileId.toString();
+  }
+
   /// ส่งงานใหม่ (POST /tasks/:taskId/responses) -- task id อยู่ใน URL, body มีแค่ answer
   Future<void> submitTask(String taskId, Map<String, dynamic> answer) async {
     await _provider.postData({'answer': answer}, pathSuffix: '$taskId/responses');

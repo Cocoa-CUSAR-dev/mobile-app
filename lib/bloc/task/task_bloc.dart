@@ -5,10 +5,33 @@ import 'package:cocoa_supply/bloc/task/task_event.dart';
 import 'package:cocoa_supply/bloc/task/task_state.dart';
 import 'package:cocoa_supply/services/task_service.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
+import 'package:cocoa_supply/services/flow.dart';
+import 'package:cocoa_supply/services/photo_store/photo_store.dart';
 import 'package:uuid/uuid.dart';
+
+/// A queued answer points at a photo that is no longer on this device.
+class MissingLocalPhoto implements Exception {
+  final String field;
+  const MissingLocalPhoto(this.field);
+
+  @override
+  String toString() => 'ไม่พบรูปที่เลือกไว้ในเครื่อง กรุณาเลือกรูปใหม่';
+}
 
 class TaskBloc extends Bloc<TaskEvent, TaskState> {
   final TaskService _taskService;
+  TaskService get taskService => _taskService;
+
+  // Photos picked for answers, kept on the device until they are uploaded
+  // (docs-and-plan#394). The form page saves a picked photo here and puts a
+  // `local-photo:<id>` placeholder in the answer; this bloc uploads it just
+  // before the answer is sent.
+  final PhotoStore _photos;
+  PhotoStore get photoStore => _photos;
+
+  // An unreferenced photo younger than this may belong to a form that is
+  // being saved right now, so pruning leaves it.
+  static const _photoGrace = Duration(hours: 1);
 
   // คิวในเครื่อง (ผ่าน ServiceProvider -- secure storage หลัง APP-2)
   final ServiceProvider<Map<String, dynamic>> _queueService = ServiceProvider(
@@ -34,8 +57,48 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
     return queue.any((item) => item['task_id'] == taskId);
   }
 
-  TaskBloc({TaskService? taskService})
+  /// Uploads each local photo in [answer] and puts the returned fileId in
+  /// its place, in [answer] itself -- so whatever was uploaded before a
+  /// failure is kept as a fileId and not uploaded twice. Returns the store
+  /// ids that were uploaded, to delete once [answer] is safely kept.
+  Future<List<String>> _uploadLocalPhotos(String taskId, Map<String, dynamic> answer) async {
+    final uploaded = <String>[];
+    for (final field in answer.keys.toList()) {
+      final id = localPhotoId(answer[field]);
+      if (id == null) continue;
+      final photo = await _photos.read(id);
+      if (photo == null) throw MissingLocalPhoto(field);
+      answer[field] = await _taskService.uploadPhoto(taskId, bytes: photo.bytes, filename: photo.name);
+      uploaded.add(id);
+    }
+    return uploaded;
+  }
+
+  Future<void> _forgetPhotos(Iterable<String> ids) async {
+    for (final id in ids) {
+      try {
+        await _photos.delete(id);
+      } catch (_) {}
+    }
+  }
+
+  /// Deletes kept photos no queued answer refers to any more -- a replaced
+  /// draft's photo, a form left without saving. Never fails the caller.
+  Future<void> _pruneLocalPhotos(List<Map<String, dynamic>> queue) async {
+    try {
+      final referenced = {for (final item in queue) ...localPhotoIdsIn(item['answer'])};
+      final cutoff = DateTime.now().subtract(_photoGrace);
+      final saved = await _photos.savedTimes();
+      await _forgetPhotos([
+        for (final entry in saved.entries)
+          if (!referenced.contains(entry.key) && entry.value.isBefore(cutoff)) entry.key,
+      ]);
+    } catch (_) {}
+  }
+
+  TaskBloc({TaskService? taskService, PhotoStore? photoStore})
     : _taskService = taskService ?? TaskService(),
+      _photos = photoStore ?? PhotoStore(),
       super(TaskState()) {
     // 1. Sync รายการงาน
     on<SyncTasksWithQueue>((event, emit) async {
@@ -125,11 +188,15 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
     // on one plot) legitimately queues several rows for the same task
     // while offline -- those must all survive and all be sent.
     on<SubmitTaskAction>((event, emit) async {
+      // A copy: uploading a photo swaps its placeholder for the fileId in
+      // place, and that is what gets queued if the send then fails.
+      final answer = Map<String, dynamic>.from(event.payload);
+      var uploadedPhotos = <String>[];
       final queueItem = {
         'queue_id': _uuid.v4(),
         'task_id': event.taskId,
         'handler': event.handler,
-        'answer': event.payload,
+        'answer': answer,
         'is_edit': event.isEdit,
         'is_draft': event.isDraft,
         'is_multiple_submit': _isMultipleSubmit(event.taskId),
@@ -137,6 +204,9 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
             ? 'DRAFT'
             : 'PENDING', // เก็บสถานะไว้เช็คตอน Trigger
         'timestamp': DateTime.now().toIso8601String(),
+        // System log: the attempt this answer belongs to. Sent again with the
+        // answer when it is resent, so the backend closes that attempt.
+        if (UserFlow.current?.isOpen == true) 'flow_id': UserFlow.current!.id,
       };
 
       // A task has at most one draft -- the row being worked on right now.
@@ -182,16 +252,25 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
       String? serverError;
       var rejected = false;
       try {
+        // Photos first: the answer carries their fileIds (docs-and-plan#394).
+        uploadedPhotos = await _uploadLocalPhotos(event.taskId, answer);
         // ถ้าเป็นงานที่มีอยู่แล้ว และจะ edit
         if (event.isEdit) {
-          await _taskService.updateTask(event.taskId, event.payload);
+          await _taskService.updateTask(event.taskId, answer);
           // ถ้าเป็นงานยังไม่เคยมีจะ submit
         } else {
-          await _taskService.submitTask(event.taskId, event.payload);
+          await _taskService.submitTask(event.taskId, answer);
         }
         sent = true;
       } catch (e) {
         print("Submit failed: $e");
+        // The picked photo is gone from the device: sending again can't
+        // help, so it goes back to the farmer as a draft to pick it again.
+        if (e is MissingLocalPhoto) {
+          answer[e.field] = null;
+          serverError = e.toString();
+          rejected = true;
+        }
         // ServiceProvider throws ServerRejection when the server answered
         // with an error; anything else is the network itself (or a body that
         // wasn't JSON, thrown as a String).
@@ -205,6 +284,7 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
 
       if (sent) {
         report(const SubmitResult(SubmitOutcome.sent));
+        await _forgetPhotos(uploadedPhotos);
         // Clearing this task's draft is housekeeping -- the answer is already
         // saved, so a failure here must not turn into a resend.
         try {
@@ -225,6 +305,8 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
             ...await queueWithoutDraft(),
             {...queueItem, 'is_draft': true, 'status': 'DRAFT'},
           ]);
+          // Uploaded before the rejection: the draft holds their fileIds.
+          await _forgetPhotos(uploadedPhotos);
         } catch (_) {}
         report(SubmitResult(SubmitOutcome.rejected, serverError: serverError));
         return;
@@ -236,6 +318,9 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
           ...await queueWithoutDraft(),
           queueItem,
         ]);
+        await _forgetPhotos(uploadedPhotos);
+        // Finished, but waiting for signal: not "lost" on the live page.
+        UserFlow.current?.error('saved_offline');
         report(SubmitResult(SubmitOutcome.savedOffline, serverError: serverError));
       } catch (_) {
         report(SubmitResult(SubmitOutcome.failed, serverError: serverError));
@@ -253,13 +338,16 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
       // by the time this device tried to send them -- held back instead of
       // blindly overwritten (see TaskState.pendingConflicts).
       final List<Map<String, dynamic>> conflicts = [];
+      // Local photos now uploaded: deleted once the queue is written.
+      final List<String> uploadedPhotos = [];
       emit(state.copyWith(isLoading: true));
       for (final item in pendingQueue) {
         // Items queued before queue_id existed get one now.
         item['queue_id'] ??= _uuid.v4();
         try {
           final String taskId = item['task_id'];
-          final dynamic payload = item['answer'];
+          final Map<String, dynamic> payload = Map<String, dynamic>.from(item['answer'] as Map);
+          item['answer'] = payload;
           final bool isDraft = item['is_draft'] == true;
           final bool isEdit = item['is_edit'] == true;
 
@@ -268,9 +356,11 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
             continue; //เป็นดราฟ ข้ามไปก่อน
           }
 
+          final String? flowId = item['flow_id'] as String?;
           if (isEdit) {
+            uploadedPhotos.addAll(await _uploadLocalPhotos(taskId, payload));
             // ถ้าเป็น Draft ให้ใช้ Update API
-            await _taskService.updateTask(taskId, payload);
+            await UserFlow.sendingFor(flowId, () => _taskService.updateTask(taskId, payload));
           } else {
             // APP-5: this device queued a fresh submission (not an edit)
             // while offline. If the server now already has an answer for
@@ -291,10 +381,15 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
                 continue;
               }
             }
-            await _taskService.submitTask(taskId, payload);
+            // Photos only now: a conflicting row above never uploads them.
+            uploadedPhotos.addAll(await _uploadLocalPhotos(taskId, payload));
+            await UserFlow.sendingFor(flowId, () => _taskService.submitTask(taskId, payload));
           }
         } catch (e) {
           print("Failed to sync task ${item['task_id']}: $e");
+          // The photo is gone from the device: no retry can send it, so the
+          // farmer gets the row back as a draft to pick a photo again.
+          final missingPhoto = e is MissingLocalPhoto;
           // A row the server rejects (docs-and-plan#223) would be rejected
           // again on every sync, forever. Turn it into the task's draft so
           // the farmer can open it, fix it and send it -- unless the task
@@ -302,9 +397,14 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
           final hasDraft = pendingQueue.any(
             (other) => other['task_id'] == item['task_id'] && other['is_draft'] == true,
           );
-          if (e is ServerRejection && e.isPermanent && !hasDraft) {
+          if ((missingPhoto || (e is ServerRejection && e.isPermanent)) && !hasDraft) {
             item['is_draft'] = true;
             item['status'] = 'DRAFT';
+            // Cleared only in a draft, where the farmer picks the photo
+            // again. A row that stays PENDING keeps its placeholder, so a
+            // later sync fails the same way instead of sending the answer
+            // without its photo.
+            if (e is MissingLocalPhoto) (item['answer'] as Map)[e.field] = null;
           }
           remaining.add(item);
           continue;
@@ -312,6 +412,8 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
       }
 
       await _queueService.replaceLocal(remaining);
+      await _forgetPhotos(uploadedPhotos);
+      await _pruneLocalPhotos(remaining);
       emit(state.copyWith(pendingConflicts: conflicts));
       // เมื่อทำครบทุกตัว ให้ Sync ข้อมูลจาก Server อีกครั้งเพื่อให้ UI เป็นปัจจุบัน
       add(SyncTasksWithQueue(event.selectedDate));

@@ -19,6 +19,7 @@
 //   * the phone number from sign-up is already filled in
 //   * the review page's "แก้ไข" goes back to that page
 
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/widgets/pages/register_role_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +65,37 @@ void main() {
     await tester.tap(find.text('ถัดไป'));
     await tester.pumpAndSettle();
   }
+
+  // System log: signing up used to end at "account made", so someone filling
+  // in their profile showed as idle.
+  testWidgets('the sign-up attempt goes on through the role and profile pages', (tester) async {
+    final signUp = UserFlow.start('register')..enter('account');
+    await tester.pumpWidget(wrapPage(const RegisterRolePage()));
+    await tester.pumpAndSettle();
+    expect(UserFlow.current, same(signUp));
+    expect(signUp.step, 'choose_role');
+
+    await pickAndContinue(tester, ['เกษตรกร']);
+    expect(signUp.step, 'personal_details');
+
+    await tester.pumpWidget(const SizedBox());
+    expect(signUp.isOpen, isFalse, reason: 'left without finishing');
+  });
+
+  testWidgets('an extra copy of the page closing is not giving up', (tester) async {
+    final signUp = UserFlow.start('register');
+    Widget copy(String key) => wrapPage(RegisterRolePage(key: ValueKey(key)));
+    await tester.pumpWidget(copy('first'));
+    await tester.pumpWidget(copy('second')); // the first is disposed after
+    await tester.pumpAndSettle();
+    expect(signUp.isOpen, isTrue);
+  });
+
+  testWidgets('adding a role later is not a sign-up', (tester) async {
+    await tester.pumpWidget(wrapPage(const RegisterRolePage(ownedRoles: {'farmer'})));
+    await tester.pumpAndSettle();
+    expect(UserFlow.current, isNull);
+  });
 
   testWidgets('M-ROLE-01 — shows three role cards', (tester) async {
     await tester.pumpWidget(wrapPage(const RegisterRolePage()));
@@ -164,6 +196,55 @@ void main() {
     await pickAndContinue(tester, ['เกษตรกร']);
 
     expect(find.text('0812345678'), findsOneWidget);
+  });
+
+  testWidgets('the ID card number must be 13 digits before "ถัดไป" turns on', (tester) async {
+    // E2E P-A1-2: any text used to be accepted.
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrapPage(
+      const RegisterRolePage(prefill: {
+        'first_name': 'สมชาย',
+        'last_name': 'โกโก้ดี',
+        'nickname': 'สม',
+        'birth_date': '1972-03-12',
+        'phone_number': '0812345678',
+        'province_id': 'p1',
+        'district_id': 'd1',
+        'subdistrict_id': 's1',
+      }),
+      client: _placesClient(),
+    ));
+    await tester.pumpAndSettle();
+
+    await pickAndContinue(tester, ['ผู้รวบรวม (Hub)']);
+    await tapNext(tester); // about you
+    await tapNext(tester); // address
+    expect(find.text('บัตรประชาชน'), findsOneWidget);
+
+    ElevatedButton next() => tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'ถัดไป'));
+    final field = find.byType(TextFormField).first;
+    String typed() => tester.widget<TextFormField>(field).controller!.text;
+
+    // Only digits go in, at most 13 of them.
+    await tester.enterText(field, 'ab12-34 5');
+    await tester.pump();
+    expect(typed(), '12345');
+    await tester.enterText(field, '12345678901234');
+    await tester.pump();
+    expect(typed(), '1234567890123');
+
+    // Too short: "ถัดไป" stays off, and the field says why while typing.
+    await tester.enterText(field, '123456789012');
+    await tester.pump();
+    expect(next().onPressed, isNull);
+    expect(find.text('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก'), findsOneWidget);
+
+    await tester.enterText(field, '1234567890123');
+    await tester.pump();
+    expect(next().onPressed, isNotNull);
+    expect(find.text('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก'), findsNothing);
   });
 
   testWidgets('review shows every answer once, and "แก้ไข" goes back to that page', (tester) async {

@@ -119,6 +119,10 @@ class _LiffLinkPageState extends State<LiffLinkPage> {
                     // มีแล้วไปหน้า "เชื่อมบัญชีสำเร็จ" ได้เลย (ปิดหน้าต่างเอง)
                     Future.delayed(const Duration(milliseconds: 800), () {
                       if (!context.mounted) return;
+                      // After signing up, the first link page is still open
+                      // underneath and hears this too; only the one on top
+                      // moves on, or the next page would open twice.
+                      if (ModalRoute.of(context)?.isCurrent != true) return;
                       if (state.hasProfile) {
                         Navigator.of(context).pushNamedAndRemoveUntil(
                           AppRoute.liffLoginSuccess,

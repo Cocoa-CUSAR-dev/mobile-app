@@ -7,12 +7,17 @@ class DateTimeInput extends StatefulWidget {
   final String label;
   final bool isRequired;
   final TextEditingController controller;
+  // Called after the picked date is written to [controller], so the page can
+  // re-check its "next" button (it stayed disabled when the date was the last
+  // field filled in).
+  final VoidCallback? onChanged;
 
   const DateTimeInput({
     super.key,
     required this.label,
     required this.controller,
     this.isRequired = false,
+    this.onChanged,
   });
 
   @override
@@ -84,6 +89,7 @@ class _DateTimeInputState extends State<DateTimeInput> {
 
     widget.controller.text = DateFormat('yyyy-MM-dd HH:mm:ss').format(finalDate);
     setState(() {});
+    widget.onChanged?.call();
   }
 
   void _handleBtnClick(String type, int delta) {

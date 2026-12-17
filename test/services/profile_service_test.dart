@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:cocoa_supply/services/profile_service.dart';
 import 'package:cocoa_supply/services/service_provider.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -132,6 +133,22 @@ void main() {
         throwsA(anything),
       );
     });
+  });
+
+  // Logout used to clear only a place-name cache: the token stayed, so the
+  // next person on the phone was still signed in as the last one.
+  test('logout forgets the sign-in on the phone and cancels it on the server', () async {
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'old', 'auth_refresh_token': 'r1'});
+    final calls = <http.Request>[];
+    await AuthService(
+      client: MockClient((r) async {
+        calls.add(r);
+        return jsonResponse({}, 204);
+      }),
+    ).logout();
+    expect(await ServiceProvider.currentToken(), isNull);
+    expect(calls.single.url.path, endsWith('/logout'));
+    expect(jsonDecode(calls.single.body)['refresh_token'], 'r1');
   });
 
   group('updateEmail', () {

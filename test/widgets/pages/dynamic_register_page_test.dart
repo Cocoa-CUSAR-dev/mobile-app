@@ -14,11 +14,16 @@
 // frames once the spinner is gone) — every test flushes it explicitly
 // afterwards so the framework doesn't report "A Timer is still pending".
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cocoa_supply/widgets/components/dropdown_input.dart';
 import 'package:cocoa_supply/widgets/components/tree_dot_loading.dart';
+import 'package:cocoa_supply/widgets/components/upload_input.dart';
+import 'package:cocoa_supply/services/photo_store/photo_store.dart';
 import 'package:cocoa_supply/widgets/pages/dynamic_register_page.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -467,4 +472,184 @@ void main() {
       expect(find.widgetWithText(TextFormField, 'พิมพ์เอง'), findsOneWidget);
     });
   });
+
+  // docs-and-plan#391/#394: a photo question (IMAGE) picks a photo. On save
+  // the photo is kept on the phone and TaskBloc uploads it before sending
+  // the answer -- right away with signal, from the offline queue without.
+  group('photo question', () {
+    final photoForm = _formWith([
+      {'fieldName': 'upload', 'label': 'แนบภาพประกอบ', 'inputType': 'IMAGE', 'isMandatory': true, 'isActive': true, 'sortOrder': 1},
+    ]);
+    final leaf = PlatformFile(name: 'leaf.jpg', size: 4, bytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0]));
+
+    Future<List<dynamic>> queue() async {
+      final stored = await const FlutterSecureStorage().read(key: 'pending_task_queue');
+      return stored == null ? [] : jsonDecode(stored) as List;
+    }
+
+    http.Client backend(List<http.Request> requests, {int photoStatus = 201, bool offline = false}) =>
+        MockClient((request) async {
+          if (request.url.path.endsWith('/form')) return jsonResponse({'form': photoForm}, 200);
+          if (offline) throw http.ClientException('no network');
+          requests.add(request);
+          if (request.url.path.endsWith('/photos')) {
+            return photoStatus == 201
+                ? jsonResponse({'file_id': 'f-123', 'image_url': 'https://r2/x'}, 201)
+                : jsonResponse({'detail': 'Invalid input', 'fields': {'image': 'รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP'}}, photoStatus);
+          }
+          if (request.method == 'POST') return jsonResponse({}, 201);
+          return http.Response('', 404);
+        });
+
+    // Opens the form from a button, so saving a draft (which closes it) can
+    // open it again.
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await _flushPendingTimers(tester);
+    }
+
+    Future<void> pumpOpener(WidgetTester tester, http.Client client, MemoryPhotoStore photos) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.pumpWidget(wrapPage(
+        Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const DynamicRegisterPage(handler: 'farm_activity', taskId: 't1', status: 'NOT_STARTED'),
+            )),
+            child: const Text('open'),
+          ),
+        ),
+        client: client,
+        photoStore: photos,
+      ));
+      await open(tester);
+    }
+
+    Finder saveButton() => find.widgetWithText(ElevatedButton, 'บันทึกข้อมูล');
+
+    Future<void> pickAndSave(WidgetTester tester) async {
+      // a photo picker, not a text box; nothing picked yet -> can't save
+      expect(find.byType(UploadInput), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(tester.widget<ElevatedButton>(saveButton()).onPressed, isNull);
+
+      tester.widget<UploadInput>(find.byType(UploadInput)).controller.value = leaf;
+      await tester.pump();
+      expect(find.text('leaf.jpg'), findsOneWidget);
+
+      await tester.tap(saveButton());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('with signal: uploads the photo, then sends its fileId as the answer', (tester) async {
+      final requests = <http.Request>[];
+      final photos = MemoryPhotoStore();
+      await pumpOpener(tester, backend(requests), photos);
+      await pickAndSave(tester);
+
+      final upload = requests.firstWhere((r) => r.url.path.endsWith('/tasks/t1/photos'));
+      expect(upload.headers['content-type'], startsWith('multipart/form-data'));
+      final submit = requests.firstWhere((r) => r.url.path.endsWith('/tasks/t1/responses'));
+      expect(jsonDecode(submit.body), {'answer': {'upload': 'f-123'}});
+      expect(requests.indexOf(upload), lessThan(requests.indexOf(submit)));
+      expect(find.text('บันทึกสำเร็จ'), findsOneWidget);
+      expect(photos.photos, isEmpty, reason: 'the local copy goes once it is uploaded');
+      await _flushPendingTimers(tester);
+    });
+
+    testWidgets('the save buttons are off while the photo is being kept, so a second tap does nothing', (tester) async {
+      final requests = <http.Request>[];
+      final photos = _SlowPhotoStore();
+      await pumpOpener(tester, backend(requests), photos);
+      tester.widget<UploadInput>(find.byType(UploadInput)).controller.value = leaf;
+      await tester.pump();
+
+      await tester.tap(saveButton());
+      await tester.pump();
+      // Saving shows a spinner on the button, and every button is off.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pump();
+      for (final button in tester.widgetList<ElevatedButton>(find.byType(ElevatedButton))) {
+        expect(button.onPressed, isNull);
+      }
+
+      photos.gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      expect(photos.saves, 1);
+      expect(requests.where((r) => r.url.path.endsWith('/tasks/t1/responses')), hasLength(1));
+      await _flushPendingTimers(tester);
+    });
+
+    testWidgets('no signal: "kept on the phone", with the photo, to send later', (tester) async {
+      final photos = MemoryPhotoStore();
+      await pumpOpener(tester, backend([], offline: true), photos);
+      await pickAndSave(tester);
+
+      expect(find.textContaining('บันทึกไว้ในเครื่องแล้ว'), findsOneWidget);
+      final queued = await queue();
+      expect(queued.single['status'], 'PENDING');
+      expect(localPhotoId(queued.single['answer']['upload']), isNotNull);
+      expect(photos.photos.values.single.name, 'leaf.jpg');
+      await _flushPendingTimers(tester);
+    });
+
+    testWidgets('a refused photo: says why, sends no answer, keeps it as a draft', (tester) async {
+      final requests = <http.Request>[];
+      await pumpOpener(tester, backend(requests, photoStatus: 422), MemoryPhotoStore());
+      await pickAndSave(tester);
+
+      expect(requests.where((r) => r.url.path.endsWith('/responses')), isEmpty);
+      expect(find.text('ส่งไม่สำเร็จ'), findsOneWidget);
+      expect(find.text('เหตุผลจากระบบ: รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP'), findsOneWidget);
+      expect((await queue()).single['status'], 'DRAFT');
+      await _flushPendingTimers(tester);
+    });
+
+    testWidgets('a draft keeps the picked photo: reopening shows it and it can be sent', (tester) async {
+      final requests = <http.Request>[];
+      final photos = MemoryPhotoStore();
+      await pumpOpener(tester, backend(requests), photos);
+
+      tester.widget<UploadInput>(find.byType(UploadInput)).controller.value = leaf;
+      await tester.pump();
+      await tester.tap(find.text('บันทึกแบบร่าง'));
+      await tester.pumpAndSettle();
+      await _flushPendingTimers(tester);
+      expect(find.text('open'), findsOneWidget, reason: 'saving a draft closes the form');
+      expect(requests.where((r) => r.method != 'GET'), isEmpty, reason: 'a draft is never sent, nor its photo');
+      expect(photos.photos.values.single.name, 'leaf.jpg');
+
+      await open(tester);
+      expect(find.textContaining('เลือกรูปไว้แล้ว: leaf.jpg'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(saveButton()).onPressed, isNotNull,
+          reason: 'the kept photo answers the required question');
+
+      await tester.tap(saveButton());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      final submit = requests.firstWhere((r) => r.url.path.endsWith('/tasks/t1/responses'));
+      expect(jsonDecode(submit.body), {'answer': {'upload': 'f-123'}});
+      await _flushPendingTimers(tester);
+    });
+  });
+}
+
+/// A store whose save waits for [gate], like a slow IndexedDB write.
+class _SlowPhotoStore extends MemoryPhotoStore {
+  final gate = Completer<void>();
+  int saves = 0;
+
+  @override
+  Future<String> save(String name, Uint8List bytes) async {
+    saves++;
+    await gate.future;
+    return super.save(name, bytes);
+  }
 }

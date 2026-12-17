@@ -16,6 +16,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:cocoa_supply/bloc/task/task_bloc.dart';
 import 'package:cocoa_supply/bloc/task/task_event.dart';
 import 'package:cocoa_supply/bloc/task/task_state.dart';
+import 'package:cocoa_supply/services/flow.dart';
 import 'package:cocoa_supply/services/task_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -399,6 +400,36 @@ void main() {
       );
       expect(result.outcome, SubmitOutcome.savedOffline);
       expect(result.serverError, isNull);
+    });
+
+    // System log: an answer saved offline must close its own attempt when it
+    // is resent, or the farmer shows as "lost" though they finished.
+    test('saved offline, then resent with the attempt id it came from', () async {
+      final flow = UserFlow.start('fill_form');
+      final offline = await submitWith(
+        MockClient((r) async => throw http.ClientException('offline')),
+      );
+      expect(offline.outcome, SubmitOutcome.savedOffline);
+      await Future<void>.delayed(_queueDelay);
+      final queued = jsonDecode((await _secureStorage.read(key: 'pending_task_queue'))!) as List;
+      expect(queued.single['flow_id'], flow.id);
+      flow.finished();
+
+      final sent = <http.Request>[];
+      final bloc = TaskBloc(
+        taskService: TaskService(
+          client: MockClient((r) async {
+            sent.add(r);
+            if (r.method == 'GET') return jsonResponse({'error': 'none'}, 404);
+            return jsonResponse({}, 201);
+          }),
+        ),
+      );
+      bloc.add(TriggerPendingQueueSync(DateTime(2026, 1, 11)));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final post = sent.firstWhere((r) => r.method == 'POST');
+      expect(post.headers['X-Flow-Id'], flow.id);
+      UserFlow.reset();
     });
 
     test('a draft -> draftSaved, never sent', () async {

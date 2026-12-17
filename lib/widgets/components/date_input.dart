@@ -7,12 +7,17 @@ class DateInput extends StatefulWidget {
   final String label;
   final bool isRequired;
   final TextEditingController controller;
+  // Called after the picked date is written to [controller], so the page can
+  // re-check its "next" button (it stayed disabled when the date was the last
+  // field filled in).
+  final VoidCallback? onChanged;
 
   const DateInput({
     super.key,
     required this.label,
     required this.controller,
     this.isRequired = false,
+    this.onChanged,
   });
 
   @override
@@ -78,6 +83,7 @@ class _DateInputState extends State<DateInput> {
     year = date.year;
     
     setState(() {});
+    widget.onChanged?.call();
   }
 
   void _changeValue(String type, int delta) {

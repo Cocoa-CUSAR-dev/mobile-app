@@ -25,6 +25,7 @@ import 'package:cocoa_supply/services/hub_service.dart';
 import 'package:cocoa_supply/services/plot_service.dart';
 import 'package:cocoa_supply/services/processing_station_service.dart';
 import 'package:cocoa_supply/services/task_service.dart';
+import 'package:cocoa_supply/services/photo_store/photo_store.dart';
 import 'package:cocoa_supply/route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -40,9 +41,14 @@ http.Client emptyMockClient() => MockClient((request) async => jsonResponse([], 
 
 /// The full bloc provider list a page might read from, all backed by
 /// [client] (or a default empty-response MockClient).
-List<BlocProvider> testBlocProviders({http.Client? client}) {
+/// [photoStore]: where TaskBloc keeps picked task photos -- in memory here,
+/// since the real one needs the path_provider plugin.
+List<BlocProvider> testBlocProviders({http.Client? client, PhotoStore? photoStore}) {
   final c = client ?? emptyMockClient();
-  final taskBloc = TaskBloc(taskService: TaskService(client: c));
+  final taskBloc = TaskBloc(
+    taskService: TaskService(client: c),
+    photoStore: photoStore ?? MemoryPhotoStore(),
+  );
   return [
     BlocProvider<FarmBloc>(create: (_) => FarmBloc(farmService: FarmService(client: c))),
     BlocProvider<PlotBloc>(create: (_) => PlotBloc(plotService: PlotService(client: c))),
@@ -73,9 +79,9 @@ List<BlocProvider> testBlocProviders({http.Client? client}) {
 /// by default) can still `context.read<XBloc>()` — a route pushed from
 /// inside `home` is a sibling in the widget tree, not a descendant of a
 /// provider placed inside `home`.
-Widget wrapPage(Widget page, {http.Client? client}) {
+Widget wrapPage(Widget page, {http.Client? client, PhotoStore? photoStore}) {
   return MultiBlocProvider(
-    providers: testBlocProviders(client: client),
+    providers: testBlocProviders(client: client, photoStore: photoStore),
     child: MaterialApp(home: page, onGenerateRoute: AppRoute.onGenerateRoute),
   );
 }
