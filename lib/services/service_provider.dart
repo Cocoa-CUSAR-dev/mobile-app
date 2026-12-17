@@ -405,7 +405,19 @@ class ServiceProvider<T> {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return decoded;
     }
-    throw _errorOf(decoded) ?? 'Upload Error (${response.statusCode})';
+    // A ServerRejection like the other calls, so callers can tell "the server
+    // refused this file" (permanent) from "no signal" (docs-and-plan#394).
+    // The backend's 422 puts the reason under fields.<field>; prefer it over
+    // the generic "Invalid input".
+    final Object? fields = decoded is Map ? decoded['fields'] : null;
+    final Object? fieldError = fields is Map ? fields[field] : null;
+    throw ServerRejection(
+      response.statusCode,
+      fieldError is String && fieldError.isNotEmpty
+          ? fieldError
+          : _errorOf(decoded) ?? 'Upload Error (${response.statusCode})',
+      decoded is Map<String, dynamic> ? decoded : null,
+    );
   }
 
   /// Fetch a single object (GET) with local cache fallback, for endpoints

@@ -20,6 +20,7 @@ import 'package:cocoa_supply/widgets/components/autofill_offer_banner.dart';
 import 'package:cocoa_supply/widgets/components/submit_result_view.dart';
 import 'package:cocoa_supply/widgets/components/upload_input.dart';
 import 'package:cocoa_supply/widgets/components/app_snackbar.dart';
+import 'package:cocoa_supply/services/photo_store/photo_store.dart';
 import 'package:cocoa_supply/theme/app_colors.dart';
 import 'package:cocoa_supply/services/flow.dart';
 
@@ -43,9 +44,11 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, dynamic> _currentFormData = {};
-  // คำถามแบบรูป (IMAGE): รูปที่เลือกไว้แต่ยังไม่ได้อัปโหลด อัปโหลดตอนกดบันทึก
-  // แล้วใส่ fileId ที่ได้ลงคำตอบ (docs-and-plan#391)
+  // คำถามแบบรูป (IMAGE): รูปที่เพิ่งเลือก ยังไม่ได้เก็บ -- กดบันทึก (หรือบันทึกร่าง)
+  // แล้วเก็บลงเครื่องก่อน TaskBloc อัปโหลดให้ตอนส่ง (docs-and-plan#391, #394)
   final Map<String, FileUploadController> _photos = {};
+  // ชื่อไฟล์ของรูปที่เก็บไว้ในเครื่องแล้ว (ร่าง) ต่อช่อง
+  final Map<String, String> _localPhotoNames = {};
   // ช่องที่ไม่ได้ใช้ TextEditingController
   static const _noTextController = ['GEODATA', 'BOOLEAN', 'OPTION', 'IMAGE'];
   // Same limit as the backend (src/photos.py), so a photo too big is refused
@@ -105,6 +108,7 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
         ? {for (final e in answer.entries) if (_isEmptyField(e.key)) e.key: e.value}
         : answer;
     _currentFormData.addAll(toApply);
+    _loadLocalPhotoNames(toApply);
     // The form usually renders before the saved answer arrives,
     // so text controllers already exist (empty) -- fill them too.
     toApply.forEach((k, v) {
@@ -283,11 +287,19 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
 
       case 'IMAGE':
         final photo = _photos.putIfAbsent(key, () => FileUploadController()..addListener(() => setState(() {})));
-        final hasSaved = _currentFormData[key] != null && _currentFormData[key] != '';
+        final saved = _currentFormData[key];
+        final hasSaved = saved != null && saved != '';
+        final String hint;
+        if (photo.hasFile || !hasSaved) {
+          hint = 'JPG, PNG หรือ WEBP ไม่เกิน 5 MB';
+        } else if (localPhotoId(saved) != null) {
+          // Kept on the phone (a draft, or waiting for signal).
+          hint = 'เลือกรูปไว้แล้ว: ${_localPhotoNames[key] ?? '...'} ยังไม่ได้ส่ง เลือกใหม่ถ้าต้องการเปลี่ยน';
+        } else {
+          hint = 'ส่งรูปไว้แล้ว เลือกใหม่ถ้าต้องการเปลี่ยน';
+        }
         return FormHelper.buildUpload(
-          label: hasSaved && !photo.hasFile
-              ? '$label (ส่งรูปไว้แล้ว เลือกใหม่ถ้าต้องการเปลี่ยน)'
-              : '$label (JPG, PNG หรือ WEBP ไม่เกิน 5 MB)',
+          label: '$label ($hint)',
           controller: photo,
           pickFiles: _pickPhoto,
         );
@@ -320,41 +332,54 @@ class _DynamicRegisterPageState extends State<DynamicRegisterPage> {
     return result;
   }
 
-  // อัปโหลดรูปที่เลือกไว้ทีละรูป ได้ fileId มาใส่ลงคำตอบ -- ส่งไม่ได้ (เช่นไม่มีเน็ต)
-  // ก็ไม่ส่งคำตอบ บอกเกษตรกรให้ลองใหม่ รูปที่เลือกไว้ยังอยู่ในฟอร์ม
-  Future<bool> _uploadPickedPhotos(Map<String, dynamic> data) async {
+  // เก็บรูปที่เลือกไว้ลงเครื่องก่อน แล้วใส่ตัวแทน "local-photo:<id>" ลงคำตอบ
+  // (docs-and-plan#394) -- TaskBloc อัปโหลดรูปให้ตอนส่งจริง ทันทีถ้ามีสัญญาณ หรือ
+  // ทีหลังจากคิวในเครื่องถ้าไม่มี ร่างก็เก็บตัวแทนนี้ไว้ เปิดร่างอีกครั้งรูปก็ยังอยู่
+  Future<bool> _keepPickedPhotos(Map<String, dynamic> data) async {
     final picked = _photos.entries.where((e) => e.value.hasFile).toList();
     if (picked.isEmpty) return true;
-    final taskService = context.read<TaskBloc>().taskService;
-    setState(() => _isLoading = true);
+    final store = context.read<TaskBloc>().photoStore;
     try {
       for (final entry in picked) {
         final file = entry.value.value!;
         final bytes = file.bytes;
         if (bytes == null) throw 'อ่านไฟล์รูปไม่ได้ กรุณาเลือกใหม่';
-        final fileId = await taskService.uploadPhoto(widget.taskId, bytes: bytes, filename: file.name);
-        data[entry.key] = fileId;
-        _currentFormData[entry.key] = fileId;
+        final id = await store.save(file.name, bytes);
+        // The photo this one replaces: TaskBloc prunes it once nothing
+        // queued refers to it.
+        data[entry.key] = localPhotoRef(id);
+        _currentFormData[entry.key] = data[entry.key];
+        _localPhotoNames[entry.key] = file.name;
         entry.value.clear();
       }
       return true;
     } catch (e) {
       if (mounted) {
-        AppSnackBar.show(context, 'อัปโหลดรูปไม่สำเร็จ: $e', type: AppSnackBarType.error);
+        AppSnackBar.show(context, 'เก็บรูปไว้ในเครื่องไม่สำเร็จ: $e', type: AppSnackBarType.error);
       }
       return false;
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  // ชื่อไฟล์ของรูปที่เก็บไว้ในเครื่อง (จากร่าง) เอาไว้แสดงในช่อง
+  Future<void> _loadLocalPhotoNames(Map<String, dynamic> answer) async {
+    final store = context.read<TaskBloc>().photoStore;
+    for (final entry in answer.entries) {
+      final id = localPhotoId(entry.value);
+      if (id == null) continue;
+      final photo = await store.read(id);
+      if (!mounted) return;
+      setState(() => _localPhotoNames[entry.key] = photo?.name ?? 'รูปที่เลือกไว้');
     }
   }
 
   // isDraft: เก็บไว้ในเครื่องอย่างเดียว ไม่ส่งขึ้น server (sync ข้ามร่างเสมอ)
   // บันทึกซ้ำจะแทนที่ร่างเดิมของงานนี้ เปิดฟอร์มครั้งหน้าจะได้ร่างนี้กลับมา
-  // รูปที่เลือกไว้ไม่ได้อยู่ในร่าง (ร่างเก็บแค่คำตอบ) ต้องเลือกใหม่ตอนส่งจริง
+  // รูปที่เลือกไว้เก็บลงเครื่องทั้งตอนส่งและตอนบันทึกร่าง
   Future<void> _onSave({bool isDraft = false}) async {
     final data = Map<String, dynamic>.from(_currentFormData);
     _controllers.forEach((k, v) => data[k] = v.text.trim().isEmpty ? null : v.text.trim());
-    if (!isDraft && !await _uploadPickedPhotos(data)) return;
+    if (!await _keepPickedPhotos(data)) return;
     if (!mounted) return;
 
     context.read<DynamicBloc>().add(SubmitForm(
