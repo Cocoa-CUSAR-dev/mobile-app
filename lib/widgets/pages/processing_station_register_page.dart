@@ -225,6 +225,7 @@ class _ProcessingStationRegisterPageState extends State<ProcessingStationRegiste
       label: label,
       controller: _controllers[key]!,
       isRequired: isReq,
+      allowFuture: false,
       onChanged: () => setState(() {}),
     );
   }
