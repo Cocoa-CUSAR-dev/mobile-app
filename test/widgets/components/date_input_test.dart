@@ -78,5 +78,59 @@ void main() {
 
       expect(controller.text, '2027-01-11');
     });
+
+    group('a date that has to be in the past (allowFuture: false)', () {
+      String isoDay(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final today = DateTime.now();
+      final todayText = isoDay(DateTime(today.year, today.month, today.day));
+
+      testWidgets('stepping past today empties the controller and says why', (tester) async {
+        final controller = TextEditingController(text: todayText);
+        await tester.pumpWidget(wrap(DateInput(label: 'วันเกิด', controller: controller, allowFuture: false)));
+
+        await tester.tap(find.byIcon(Icons.add).first); // tomorrow
+        await tester.pump();
+
+        expect(controller.text, isEmpty);
+        expect(find.text('วันที่ต้องไม่เกินวันนี้'), findsOneWidget);
+      });
+
+      testWidgets('stepping back to today fills the controller and clears the message', (tester) async {
+        final controller = TextEditingController(text: todayText);
+        await tester.pumpWidget(wrap(DateInput(label: 'วันเกิด', controller: controller, allowFuture: false)));
+
+        await tester.tap(find.byIcon(Icons.add).first);
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.remove).first);
+        await tester.pump();
+
+        expect(controller.text, todayText);
+        expect(find.text('วันที่ต้องไม่เกินวันนี้'), findsNothing);
+      });
+
+      testWidgets('typing a future Buddhist-era year is refused', (tester) async {
+        final controller = TextEditingController(text: todayText);
+        await tester.pumpWidget(wrap(DateInput(label: 'วันเกิด', controller: controller, allowFuture: false)));
+
+        final yearField = find.widgetWithText(TextField, '${today.year + 543}');
+        await tester.enterText(yearField, '${today.year + 543 + 1}');
+        await tester.pump();
+
+        expect(controller.text, isEmpty);
+        expect(find.text('วันที่ต้องไม่เกินวันนี้'), findsOneWidget);
+      });
+
+      testWidgets('the default still accepts a future date', (tester) async {
+        final controller = TextEditingController(text: todayText);
+        await tester.pumpWidget(wrap(DateInput(label: 'วันที่', controller: controller)));
+
+        await tester.tap(find.byIcon(Icons.add).first);
+        await tester.pump();
+
+        expect(controller.text, isNotEmpty);
+        expect(find.text('วันที่ต้องไม่เกินวันนี้'), findsNothing);
+      });
+    });
   });
 }

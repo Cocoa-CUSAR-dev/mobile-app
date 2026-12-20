@@ -55,13 +55,20 @@ class FormHelper {
     required TextEditingController controller,
     bool isReq = false,
     bool isTime = false,
+    bool allowFuture = true,
     VoidCallback? onChanged,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: isTime
           ? DateTimeInput(label: label, controller: controller, isRequired: isReq, onChanged: onChanged)
-          : DateInput(label: label, controller: controller, isRequired: isReq, onChanged: onChanged),
+          : DateInput(
+              label: label,
+              controller: controller,
+              isRequired: isReq,
+              onChanged: onChanged,
+              allowFuture: allowFuture,
+            ),
     );
   }
 

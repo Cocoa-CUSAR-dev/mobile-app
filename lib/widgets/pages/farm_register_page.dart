@@ -307,6 +307,7 @@ class _FarmRegisterPageState extends State<FarmRegisterPage> {
           label: 'วันที่ก่อตั้ง',
           controller: _controllers['found_date']!,
           isReq: true,
+          allowFuture: false,
           onChanged: () => setState(() {}),
         ),
         FormHelper.buildInput(
