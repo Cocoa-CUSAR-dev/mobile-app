@@ -11,6 +11,11 @@ class DateInput extends StatefulWidget {
   // re-check its "next" button (it stayed disabled when the date was the last
   // field filled in).
   final VoidCallback? onChanged;
+  // False for a date that has already happened (a birth date, the day someone
+  // started farming): a day after today is flagged under the field and the
+  // controller is emptied, so a required field keeps "ถัดไป" disabled and an
+  // optional one sends nothing. Left true, any date is accepted.
+  final bool allowFuture;
 
   const DateInput({
     super.key,
@@ -18,6 +23,7 @@ class DateInput extends StatefulWidget {
     required this.controller,
     this.isRequired = false,
     this.onChanged,
+    this.allowFuture = true,
   });
 
   @override
@@ -26,7 +32,8 @@ class DateInput extends StatefulWidget {
 
 class _DateInputState extends State<DateInput> {
   late int day, month, year;
-  
+  bool _inFuture = false;
+
   // เพิ่ม Controller สำหรับช่องกรอก
   late TextEditingController _dayInputController;
   late TextEditingController _yearInputController;
@@ -58,16 +65,24 @@ class _DateInputState extends State<DateInput> {
     day = initialDate.day;
     month = initialDate.month;
     year = initialDate.year;
-    
+    _inFuture = _isFuture(initialDate);
+
     // ตั้งค่าเริ่มต้นให้ช่องกรอก
     _dayInputController.text = day.toString();
     _yearInputController.text = (year + 543).toString();
   }
 
+  bool _isFuture(DateTime date) {
+    if (widget.allowFuture) return false;
+    final now = DateTime.now();
+    return date.isAfter(DateTime(now.year, now.month, now.day));
+  }
+
   void _updateController() {
     // ป้องกันกรณีใส่วันที่ไม่มีจริง เช่น 31 ก.พ. DateTime จะปัดเป็น 3 มี.ค. อัตโนมัติ
     final date = DateTime(year, month, day);
-    widget.controller.text = DateFormat('yyyy-MM-dd').format(date);
+    _inFuture = _isFuture(date);
+    widget.controller.text = _inFuture ? '' : DateFormat('yyyy-MM-dd').format(date);
     
     // อัปเดตตัวเลขในช่องกรอกให้ตรงกับ State (กรณีเกิดจากการกดปุ่ม +/-)
     if (_dayInputController.text != date.day.toString()) {
@@ -136,6 +151,14 @@ class _DateInputState extends State<DateInput> {
             ),
           ],
         ),
+        if (_inFuture)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'วันที่ต้องไม่เกินวันนี้',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.red),
+            ),
+          ),
         const SizedBox(height: 16),
       ],
     );
