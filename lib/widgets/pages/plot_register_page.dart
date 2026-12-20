@@ -232,6 +232,7 @@ class _PlotRegisterPageState extends State<PlotRegisterPage> {
       label: label,
       controller: _controllers[key]!,
       isRequired: isReq,
+      allowFuture: false,
     );
   }
 
